@@ -1,0 +1,49 @@
+.shell, .workspace { -fx-background-color: -cus-background; }
+.label { -fx-text-fill: -cus-text; }
+.muted { -fx-text-fill: -cus-muted; -fx-font-size: 12px; }
+.eyebrow { -fx-text-fill: -cus-muted; -fx-font-size: 10px; -fx-font-weight: bold; }
+.brand { -fx-text-fill: -cus-accent; -fx-font-size: 27px; -fx-font-weight: bold; }
+.sidebar { -fx-background-color: -cus-surface; -fx-border-color: transparent -cus-border transparent transparent; }
+.topbar { -fx-background-color: -cus-surface; -fx-padding: 12 22; -fx-border-color: transparent transparent -cus-border transparent; }
+.page-header { -fx-padding: 22 24 16 24; }
+.page-title { -fx-font-size: 28px; -fx-font-weight: bold; }
+.section-title { -fx-font-size: 17px; -fx-font-weight: bold; }
+.metric { -fx-font-size: 28px; -fx-font-weight: bold; }
+.content-area { -fx-padding: 0 24 24 24; }
+.statusbar { -fx-background-color: -cus-surface; -fx-padding: 8 14; -fx-border-color: -cus-border transparent transparent transparent; }
+.offline-dot { -fx-background-color: -cus-warning; -fx-background-radius: 20; -fx-min-width: 7; -fx-min-height: 7; -fx-max-width: 7; -fx-max-height: 7; }
+.panel, .table-panel { -fx-background-color: -cus-surface; -fx-background-radius: 8; -fx-border-color: -cus-border; -fx-border-radius: 8; }
+.panel { -fx-padding: 16; }
+.table-toolbar { -fx-padding: 12; }
+.button { -fx-cursor: hand; -fx-background-radius: 6; -fx-border-radius: 6; -fx-text-fill: -cus-text; -fx-padding: 8 12; }
+.button:focused { -fx-border-color: -cus-accent; }
+.quiet-button { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; }
+.quiet-button:hover { -fx-background-color: -cus-hover; }
+.primary-button { -fx-background-color: -cus-primary; -fx-text-fill: white; }
+.primary-button:hover { -fx-background-color: -cus-primary-hover; }
+.nav-button { -fx-background-color: transparent; -fx-padding: 7 8; -fx-graphic-text-gap: 9; -fx-min-height: 38; -fx-border-color: transparent; }
+.nav-button:hover { -fx-background-color: -cus-hover; }
+.nav-button.nav-selected { -fx-background-color: -cus-selected; -fx-text-fill: -cus-accent; -fx-font-weight: bold; }
+.nav-icon { -fx-fill: transparent; -fx-stroke: -cus-muted; -fx-stroke-width: 1.6; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.nav-selected .nav-icon { -fx-stroke: -cus-accent; }
+.text-field, .combo-box-base { -fx-background-color: -cus-surface; -fx-background-radius: 6; -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-min-height: 34; }
+.text-field { -fx-text-fill: -cus-text; -fx-prompt-text-fill: -cus-muted; -fx-padding: 7 10; }
+.text-field:focused, .combo-box-base:focused { -fx-border-color: -cus-accent; }
+.combo-box .list-cell { -fx-text-fill: -cus-text; }
+.combo-box-popup .list-view { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; }
+.combo-box-popup .list-cell { -fx-background-color: -cus-surface; -fx-text-fill: -cus-text; }
+.combo-box-popup .list-cell:hover, .combo-box-popup .list-cell:selected { -fx-background-color: -cus-selected; -fx-text-fill: -cus-text; }
+.table-view { -fx-background-color: -cus-surface; -fx-border-color: -cus-border transparent -cus-border transparent; -fx-padding: 0; -fx-table-cell-border-color: transparent; }
+.table-view .column-header-background, .table-view .column-header, .table-view .filler { -fx-background-color: -cus-alt; }
+.table-view .column-header { -fx-size: 36; -fx-border-color: transparent transparent -cus-border transparent; }
+.table-view .column-header .label { -fx-text-fill: -cus-muted; -fx-font-size: 12px; -fx-alignment: CENTER_LEFT; -fx-padding: 0 10; }
+.table-row-cell { -fx-background-color: -cus-surface; -fx-border-color: transparent transparent -cus-border transparent; -fx-border-width: 0 0 1 0; -fx-background-insets: 0; }
+.table-row-cell:odd { -fx-background-color: -cus-alt; }
+.table-row-cell:filled:hover { -fx-background-color: -cus-hover; }
+.table-row-cell:filled:selected { -fx-background-color: -cus-selected; }
+.table-row-cell:empty { -fx-border-color: transparent; }
+.table-cell { -fx-text-fill: -cus-text; -fx-alignment: CENTER_LEFT; -fx-padding: 0 10; }
+.table-row-cell:selected .table-cell { -fx-text-fill: -cus-text; }
+.table-cell.status-good, .table-row-cell:selected .table-cell.status-good { -fx-text-fill: -cus-success; }
+.table-cell.status-warning, .table-row-cell:selected .table-cell.status-warning { -fx-text-fill: -cus-warning; }
+.separator .line { -fx-border-color: -cus-border transparent transparent transparent; -fx-border-width: 1 0 0 0; }

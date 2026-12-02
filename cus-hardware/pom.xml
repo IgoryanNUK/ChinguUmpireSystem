@@ -13,6 +13,6 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <artifactId>cus-client</artifactId>
+    <artifactId>cus-hardware</artifactId>
 
 </project>

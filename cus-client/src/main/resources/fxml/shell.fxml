@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="ru.cus.client.ui.shell.ShellController" fx:id="shell" styleClass="shell">
+    <left>
+        <VBox fx:id="sidebar" styleClass="sidebar" spacing="8" prefWidth="224">
+            <padding><Insets top="22" right="12" bottom="12" left="12"/></padding>
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label fx:id="brandLabel" text="CUS" styleClass="brand"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button fx:id="collapseButton" text="«" onAction="#toggleSidebar" styleClass="quiet-button" accessibleText="Свернуть или развернуть меню"/>
+            </HBox>
+            <Label fx:id="brandSubtitle" text="UMPIRE SYSTEM" styleClass="eyebrow"/>
+            <Region prefHeight="18"/>
+            <Label fx:id="menuCaption" text="РАБОЧАЯ ОБЛАСТЬ" styleClass="eyebrow"/>
+            <VBox fx:id="navigation" spacing="4"/>
+            <Region VBox.vgrow="ALWAYS"/>
+            <Separator/>
+            <Button fx:id="settingsButton" text="Настройки" maxWidth="Infinity" styleClass="nav-button" onAction="#openSettings" accessibleText="Настройки"/>
+        </VBox>
+    </left>
+    <center>
+        <VBox spacing="0" styleClass="workspace">
+            <HBox alignment="CENTER_LEFT" spacing="12" styleClass="topbar">
+                <Label fx:id="breadcrumb" text="Рабочее пространство" styleClass="muted"/>
+                <Region HBox.hgrow="ALWAYS"/>
+                <ComboBox fx:id="workspaceBox" prefWidth="175" accessibleText="Демонстрационное рабочее пространство"/>
+                <Button fx:id="themeButton" text="Тёмная тема" onAction="#toggleTheme" styleClass="quiet-button"/>
+            </HBox>
+            <VBox spacing="6" styleClass="page-header">
+                <Label fx:id="pageTitle" styleClass="page-title"/>
+                <Label fx:id="pageDescription" styleClass="muted"/>
+            </VBox>
+            <StackPane fx:id="content" VBox.vgrow="ALWAYS" styleClass="content-area"/>
+        </VBox>
+    </center>
+    <bottom>
+        <HBox alignment="CENTER_LEFT" spacing="8" styleClass="statusbar">
+            <Region styleClass="offline-dot"/>
+            <Label text="Автономный режим · сервер не подключён" styleClass="muted"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Label fx:id="workspaceStatus" styleClass="muted"/>
+            <Label text="v0.1.0" styleClass="muted"/>
+        </HBox>
+    </bottom>
+</BorderPane>

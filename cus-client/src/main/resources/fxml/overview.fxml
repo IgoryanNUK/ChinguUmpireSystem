@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" spacing="16">
+    <HBox spacing="12">
+        <VBox styleClass="panel" spacing="6" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Участники (демо)" styleClass="muted"/>
+            <Label text="10" styleClass="metric"/>
+        </VBox>
+        <VBox styleClass="panel" spacing="6" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Клубы (демо)" styleClass="muted"/>
+            <Label text="3" styleClass="metric"/>
+        </VBox>
+        <VBox styleClass="panel" spacing="6" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Ковры (план)" styleClass="muted"/>
+            <Label text="2" styleClass="metric"/>
+        </VBox>
+    </HBox>
+    <VBox styleClass="panel" spacing="12" VBox.vgrow="ALWAYS">
+        <Label text="Рабочее пространство CUS" styleClass="section-title"/>
+        <Label text="Первая версия интерфейса. Выберите раздел в боковом меню." styleClass="muted" wrapText="true"/>
+        <Separator/>
+        <Label text="Текущая конфигурация" styleClass="section-title"/>
+        <Label text="Центральный сервер — не подключён" styleClass="muted"/>
+        <Label text="Контроллеры ковров — не подключены" styleClass="muted"/>
+        <Label text="Хранилище — демонстрационные данные в памяти" styleClass="muted"/>
+        <Region VBox.vgrow="ALWAYS"/>
+        <Label text="Данные в этой версии не являются результатами реальных соревнований." styleClass="muted" wrapText="true"/>
+    </VBox>
+</VBox>

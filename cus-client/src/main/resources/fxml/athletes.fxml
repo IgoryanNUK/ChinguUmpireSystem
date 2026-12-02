@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="ru.cus.client.ui.athletes.AthletesController" spacing="12">
+    <HBox spacing="12">
+        <VBox styleClass="panel" spacing="4" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Участники" styleClass="muted"/><Label fx:id="totalCount" styleClass="metric"/>
+        </VBox>
+        <VBox styleClass="panel" spacing="4" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Клубы" styleClass="muted"/><Label fx:id="clubCount" styleClass="metric"/>
+        </VBox>
+        <VBox styleClass="panel" spacing="4" HBox.hgrow="ALWAYS" maxWidth="Infinity">
+            <Label text="Допущены" styleClass="muted"/><Label fx:id="admittedCount" styleClass="metric"/>
+        </VBox>
+    </HBox>
+    <VBox styleClass="table-panel" spacing="0" VBox.vgrow="ALWAYS">
+        <HBox alignment="CENTER_LEFT" spacing="10" styleClass="table-toolbar">
+            <TextField fx:id="searchField" promptText="Поиск по имени или клубу…" HBox.hgrow="ALWAYS" accessibleText="Поиск спортсмена"/>
+            <ComboBox fx:id="clubFilter" prefWidth="165" accessibleText="Фильтр клуба"/>
+            <Button text="Сбросить" onAction="#resetFilters" styleClass="quiet-button"/>
+            <Button text="Импорт Excel" disable="true" styleClass="primary-button"/>
+        </HBox>
+        <TableView fx:id="table" VBox.vgrow="ALWAYS" fixedCellSize="36">
+            <columns>
+                <TableColumn fx:id="nameColumn" text="ФИО" prefWidth="240" minWidth="150"/>
+                <TableColumn fx:id="clubColumn" text="Клуб" prefWidth="150" minWidth="100"/>
+                <TableColumn fx:id="ageColumn" text="Возраст" prefWidth="80" minWidth="70"/>
+                <TableColumn fx:id="weightColumn" text="Вес, кг" prefWidth="85" minWidth="70"/>
+                <TableColumn fx:id="statusColumn" text="Статус" prefWidth="130" minWidth="110"/>
+            </columns>
+        </TableView>
+        <HBox alignment="CENTER_LEFT" spacing="12" styleClass="table-toolbar">
+            <Label fx:id="rowCount" styleClass="muted"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Label text="Демонстрационные данные" styleClass="muted"/>
+        </HBox>
+    </VBox>
+</VBox>

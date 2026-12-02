@@ -1,0 +1,40 @@
+.root {
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 13px;
+    -cus-primary: #7047C9;
+    -cus-primary-hover: #5D38B5;
+    -cus-accent: #7047C9;
+    -cus-selected: #EEE8FA;
+    -cus-background: #F5F5F8;
+    -cus-surface: #FFFFFF;
+    -cus-alt: #F9F9FB;
+    -cus-hover: #F0EFF5;
+    -cus-border: #E3E3EB;
+    -cus-text: #242330;
+    -cus-muted: #676778;
+    -cus-success: #16875D;
+    -cus-warning: #9A5907;
+    -cus-red-corner: #DC3545;
+    -cus-blue-corner: #2563EB;
+    -fx-base: -cus-surface;
+    -fx-background: -cus-background;
+    -fx-control-inner-background: -cus-surface;
+    -fx-text-base-color: -cus-text;
+    -fx-text-background-color: -cus-text;
+    -fx-accent: -cus-primary;
+    -fx-focus-color: -cus-accent;
+    -fx-faint-focus-color: transparent;
+}
+.root.dark {
+    -cus-accent: #A78BFA;
+    -cus-selected: #34294D;
+    -cus-background: #14141B;
+    -cus-surface: #1D1D26;
+    -cus-alt: #22222C;
+    -cus-hover: #2B2B37;
+    -cus-border: #363644;
+    -cus-text: #E8E8F0;
+    -cus-muted: #A4A4B7;
+    -cus-success: #59CFA4;
+    -cus-warning: #F0B55C;
+}
