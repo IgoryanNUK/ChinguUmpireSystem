@@ -7,6 +7,9 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.shape.Line;
 import javafx.util.Duration;
+import ru.cus.hardware.SerialJudgeController;
+import ru.cus.hardware.CusProtocol.PortState;
+import javafx.scene.shape.Circle;
 import ru.cus.scoring.FightEngine;
 import static ru.cus.scoring.FightEngine.*;
 import java.util.ArrayList;
@@ -27,6 +30,11 @@ public final class RefereeView extends VBox {
     private int match = -1; // -1 = standalone
     private Config bracketConfig = Config.defaults();
     private boolean simulation;
+    private SerialJudgeController hardware;
+    private final Button hardwareButton;
+    private final Circle[] judgeStatus = new Circle[4];
+    private final Tooltip[] judgeTips = new Tooltip[4];
+    private long acceptAfter = System.nanoTime();
     private Participant freeRed = new Participant("Иванов Артём", "Чингу"), freeBlue = new Participant("Петров Максим", "Спарта");
     private Config freeConfig = Config.defaults();
     private Label timer, phase, redName, blueName, redClub, blueClub, redTotal, blueTotal, context;
@@ -43,18 +51,75 @@ public final class RefereeView extends VBox {
         freeNav = button("Свободный бой", ()->navigate(Screen.FREE));
         matchNav = button("Поединок", ()->navigate(Screen.MATCH));
         display = button("Табло", ()->{ if(engine!=null) scoreboard.open(getScene().getWindow(),engine.snapshot()); });
-        HBox top = new HBox(6, bracketNav,freeNav,matchNav,spacer(),label("Ковёр 1","muted"),display);
+        hardwareButton = button("ESP: не подключён", this::configureHardware);
+        HBox top = new HBox(6, bracketNav,freeNav,matchNav,spacer(),hardwareButton,label("Ковёр 1","muted"),display);
         top.setAlignment(Pos.CENTER_LEFT); getChildren().addAll(top,body); VBox.setVgrow(body,Priority.ALWAYS);body.setMinSize(0,0);
         renderScreen(Screen.BRACKET);
-        ticker = new Timeline(new KeyFrame(Duration.millis(80),e->refresh())); ticker.setCycleCount(Animation.INDEFINITE); ticker.play();
+        ticker = new Timeline(new KeyFrame(Duration.millis(80),e->{readHardware();refresh();})); ticker.setCycleCount(Animation.INDEFINITE); ticker.play();
         addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e->{
             if(current==Screen.MATCH && e.getCode()==javafx.scene.input.KeyCode.SPACE && engine!=null && !engine.snapshot().finished() && !(getScene().getFocusOwner() instanceof TextInputControl)){
-                if(engine.snapshot().running())engine.pause();else engine.start();refresh();e.consume();
+                toggleTimer();e.consume();
             }
         });
-        sceneProperty().addListener((obs,old,next)->{if(next==null){pauseForNavigation();ticker.stop();}else{ticker.play();refresh();}});
+        sceneProperty().addListener((obs,old,next)->{if(next==null){pauseForNavigation();ticker.stop();disconnectHardware();}else{ticker.play();refresh();}});
     }
-    /** Future hardware bridge must dispatch here on the JavaFX thread (Platform.runLater). */
+    private void toggleTimer() {
+        if(engine.snapshot().running())engine.pause();
+        else { acceptAfter=System.nanoTime(); if(hardware!=null)hardware.discardPresses(); engine.start(); }
+        refresh();
+    }
+    private void disconnectHardware() {
+        if(hardware!=null){hardware.close();hardware=null;}
+        refreshHardware();
+    }
+    private void configureHardware() {
+        pauseForNavigation();
+        Dialog<ButtonType> d=dialog("Контроллер ESP");
+        ComboBox<String> ports=new ComboBox<>();
+        try { ports.getItems().setAll(SerialJudgeController.ports()); } catch(RuntimeException | LinkageError ex){error("Не удалось получить COM-порты: "+ex.getMessage());return;}
+        ports.setEditable(true);ports.setPromptText("COM-порт");ports.setMaxWidth(Double.MAX_VALUE);
+        if(hardware!=null)ports.setValue(hardware.state().detail().startsWith("COM")?hardware.state().detail():null);
+        if(ports.getValue()==null&&!ports.getItems().isEmpty())ports.setValue(ports.getItems().getFirst());
+        ButtonType disconnect=new ButtonType("Отключить",ButtonBar.ButtonData.OTHER);
+        d.getDialogPane().getButtonTypes().add(disconnect);styleDialog(d);
+        ((Button)d.getDialogPane().lookupButton(ButtonType.OK)).setText("Подключить");
+        d.getDialogPane().setContent(new VBox(10,label("USB / Serial · 115200"),ports,label("Закрой Serial Monitor перед подключением.","muted")));
+        Optional<ButtonType> result=d.showAndWait();
+        if(result.isEmpty())return;
+        if(result.get()==disconnect){disconnectHardware();return;}
+        if(result.get()!=ButtonType.OK)return;
+        String port=ports.getEditor().getText().strip();
+        if(port.isEmpty()){error("Выбери COM-порт");return;}
+        disconnectHardware();simulation=false;acceptAfter=System.nanoTime();
+        hardware=new SerialJudgeController(port);refresh();
+    }
+    private void readHardware() {
+        if(hardware==null)return;
+        SerialJudgeController.Received event;
+        while((event=hardware.poll())!=null){
+            if(simulation||current!=Screen.MATCH||engine==null||event.receivedNanos()<acceptAfter)continue;
+            if(hardware.state().link()!=SerialJudgeController.Link.ONLINE)continue;
+            var p=event.press();
+            if(p.judge()<=4)onJudgePress(p.judge(),Corner.valueOf(p.side().name()));
+        }
+    }
+    private void refreshHardware() {
+        var state=hardware==null?null:hardware.state();
+        String text=state==null?"ESP: не подключён":switch(state.link()){
+            case OPENING->"ESP: подключение…";case WAITING->"ESP: нет ответа";
+            case ONLINE->"ESP: "+state.judges().subList(0,4).stream().filter(v->v==PortState.CONNECTED).count()+"/4";
+            case LOST->"ESP: ошибка";case CLOSED->"ESP: отключён";};
+        if(!text.equals(hardwareButton.getText()))hardwareButton.setText(text);
+        String detail=state==null?"Выбрать COM-порт":state.detail();
+        if(hardwareButton.getTooltip()==null)hardwareButton.setTooltip(new Tooltip(detail));else hardwareButton.getTooltip().setText(detail);
+        for(int i=0;i<4;i++)if(judgeStatus[i]!=null){
+            PortState status=state==null?PortState.UNKNOWN:state.judges().get(i);
+            String color=simulation?"#A78BFA":switch(status){case CONNECTED->"#22C55E";case DISCONNECTED->"#EF4444";case UNKNOWN,DISABLED->"#858596";};
+            judgeStatus[i].setFill(javafx.scene.paint.Color.web(color));
+            judgeTips[i].setText(simulation?"Симуляция":switch(status){case CONNECTED->"Пульт подключён";case DISCONNECTED->"Пульт отключён";case DISABLED->"Канал выключен";case UNKNOWN->"Нет данных о пульте";});
+        }
+    }
+    /** All scoring mutations stay on the JavaFX thread. */
     public void onJudgePress(int judgeNumber, Corner corner) {
         if(engine!=null && engine.acceptJudgePress(judgeNumber,corner)) refresh();
     }
@@ -74,7 +139,7 @@ public final class RefereeView extends VBox {
         return confirm("Незавершённый бой", "Аннулировать текущий поединок и начать новый?");
     }
     private void create(Participant red, Participant blue, Config config, int matchIndex) {
-        engine = new FightEngine(red,blue,config); match=matchIndex;renderedEvents=-1;renderScreen(Screen.MATCH);
+        acceptAfter=System.nanoTime();if(hardware!=null)hardware.discardPresses();engine = new FightEngine(red,blue,config); match=matchIndex;renderedEvents=-1;renderScreen(Screen.MATCH);
     }
     private void openMatch(int index) {
         if(!bracket.ready(index))return;
@@ -161,13 +226,13 @@ public final class RefereeView extends VBox {
         StackPane outer=new StackPane(box);outer.setAlignment(Pos.TOP_CENTER);return outer;
     }
     private Node matchView(){
-        context=label("","muted");sim=button(simulation?"Симуляция ✓":"Симуляция",()->{simulation=!simulation;refresh();});
+        context=label("","muted");sim=button(simulation?"Симуляция ✓":"Симуляция",()->{simulation=!simulation;acceptAfter=System.nanoTime();if(hardware!=null)hardware.discardPresses();refresh();});
         swap=button("⇄ Углы",this::swapCorners);restart=button("Заново",this::repeat);settings=button("Раунды",this::editActiveConfig);
         HBox bar=new HBox(6,context,spacer(),sim,swap,restart,settings);bar.setAlignment(Pos.CENTER_LEFT);
         redName=label("","ref-name");blueName=label("","ref-name");redClub=label("","muted");blueClub=label("","muted");redTotal=label("","ref-total","ref-red");blueTotal=label("","ref-total","ref-blue");
         VBox r=corner(redName,redClub,redTotal,"ref-red-panel"), b=corner(blueName,blueClub,blueTotal,"ref-blue-panel");
         phase=label("","ref-phase");timer=label("","ref-timer");timer.setOnMouseClicked(e->editTime());timer.setTooltip(new Tooltip("Изменить время"));
-        start=button("Старт",()->{Snapshot a=engine.snapshot();if(a.running())engine.pause();else engine.start();refresh();});start.getStyleClass().add("primary-button");start.setMaxWidth(Double.MAX_VALUE);
+        start=button("Старт",this::toggleTimer);start.getStyleClass().add("primary-button");start.setMaxWidth(Double.MAX_VALUE);
         timeEdit=button("Время",this::editTime);advance=button("Далее",()->{engine.pause();refresh();if(confirm("Следующий этап","Завершить текущий этап досрочно?")){engine.advance();refresh();}});
         HBox clockActions=new HBox(6,timeEdit,advance);clockActions.setAlignment(Pos.CENTER);VBox clock=new VBox(3,phase,timer,start,clockActions);clock.setAlignment(Pos.CENTER);clock.getStyleClass().add("ref-clock");clock.setMinWidth(0);
         GridPane hero=threeColumns(36,28,36);hero.setHgap(10);hero.addRow(0,r,clock,b);RowConstraints grow=new RowConstraints();grow.setVgrow(Priority.ALWAYS);hero.getRowConstraints().add(grow);hero.setMinHeight(160);VBox.setVgrow(hero,Priority.ALWAYS);
@@ -185,9 +250,11 @@ public final class RefereeView extends VBox {
         for(int i=0;i<4;i++){
             int judge=i+1;for(int j=0;j<2;j++){Corner side=Corner.values()[j];Button score=button("0",()->{if(simulation)onJudgePress(judge,side);});score.getStyleClass().addAll("ref-judge-value",j==0?"ref-red":"ref-blue");score.setMinWidth(66);score.setPrefWidth(80);score.setMaxWidth(100);judgeScores[i][j]=score;}
             Label number=label("Судья "+judge,"ref-judge-number");
+            Circle dot=new Circle(4);judgeStatus[i]=dot;judgeTips[i]=new Tooltip("Нет данных о пульте");
+            HBox heading=new HBox(5,dot,number);heading.setAlignment(Pos.CENTER);Tooltip.install(heading,judgeTips[i]);
             Label separator=label(":","ref-judge-separator");
             HBox values=new HBox(4,judgeScores[i][0],separator,judgeScores[i][1]);values.setAlignment(Pos.CENTER);
-            VBox card=new VBox(1,number,values);card.setAlignment(Pos.CENTER);card.getStyleClass().add("ref-judge-card");judgeCards[i]=card;judges.add(card,(i==0||i==3)?0:1,i<2?0:1);
+            VBox card=new VBox(1,heading,values);card.setAlignment(Pos.CENTER);card.getStyleClass().add("ref-judge-card");judgeCards[i]=card;judges.add(card,(i==0||i==3)?0:1,i<2?0:1);
         }
         extra=button("Доп. раунд",()->{engine.extraRound();refresh();});finish=button("Завершить бой",this::finish);finish.getStyleClass().add("primary-button");
         HBox actions=new HBox(8,spacer(),extra,finish);actions.setAlignment(Pos.CENTER_RIGHT);
@@ -221,6 +288,7 @@ public final class RefereeView extends VBox {
     private void editActiveConfig(){engine.pause();refresh();Snapshot s=engine.snapshot();Optional<Config> cfg=configDialog(s.config());if(cfg.isEmpty())return;if((s.started()||!s.events().isEmpty())&&!confirm("Настройки раундов","Изменение настроек сбросит текущий бой."))return;if(match>=0)bracketConfig=cfg.get();else freeConfig=cfg.get();create(s.red(),s.blue(),cfg.get(),match);}
     private Optional<Config> configDialog(Config config){Dialog<ButtonType>d=dialog("Раунды");Spinner<Integer> rounds=spinner(1,10,config.rounds()),duration=spinner(1,1800,config.roundSeconds()),rest=spinner(1,600,config.breakSeconds()),extra=spinner(1,1800,config.extraSeconds());GridPane g=formGrid();g.addRow(0,label("Раунды"),rounds);g.addRow(1,label("Раунд, с"),duration);g.addRow(2,label("Перерыв, с"),rest);g.addRow(3,label("Доп. раунд, с"),extra);d.getDialogPane().setContent(g);return accepted(d)?Optional.of(new Config(rounds.getValue(),duration.getValue(),rest.getValue(),extra.getValue())):Optional.empty();}
     private void refresh(){
+        refreshHardware();
         if(engine==null){matchNav.setDisable(true);display.setDisable(true);return;}
         Snapshot s=engine.snapshot();matchNav.setDisable(s.finished());display.setDisable(false);scoreboard.update(s);if(current!=Screen.MATCH||timer==null)return;
         context.setText(match<0?"Свободный поединок":"Бой "+(24+match)+" · "+(match==2?"Финал":"Полуфинал"));
