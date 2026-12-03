@@ -7,7 +7,7 @@ public enum Workspace {
     SECRETARY("Секретарь", List.of(Page.OVERVIEW, Page.ATHLETES, Page.CLUBS,
             Page.CATEGORIES, Page.DRAW, Page.BRACKETS, Page.TATAMI, Page.REPORTS)),
     CHIEF("Главный судья", List.of(Page.OVERVIEW, Page.BRACKETS, Page.TATAMI, Page.REPORTS)),
-    REFEREE("Президент жюри", List.of(Page.OVERVIEW, Page.MATCHES, Page.SCOREBOARD, Page.HARDWARE));
+    REFEREE("Президент жюри", List.of(Page.MATCHES));
 
     private final String label;
     private final List<Page> pages;

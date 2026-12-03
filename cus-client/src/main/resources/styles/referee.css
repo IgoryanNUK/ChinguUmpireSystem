@@ -1,0 +1,103 @@
+/* Judicial controls use the existing CUS theme tokens. */
+.content-area.ref-content { -fx-padding: 10 14 12 14; }
+.referee-view { -fx-background-color: -cus-background; }
+.referee-view .button { -fx-padding: 6 10; }
+.referee-view .primary-button { -fx-background-color: -cus-primary; -fx-text-fill: white; -fx-border-color: transparent; }
+.referee-view .primary-button:hover { -fx-background-color: -cus-primary-hover; }
+.ref-nav-active { -fx-background-color: -cus-selected; -fx-text-fill: -cus-accent; -fx-font-weight: bold; -fx-border-color: transparent; }
+.ref-red { -fx-text-fill: #C92F48; }
+.ref-blue { -fx-text-fill: #245BCB; }
+.dark .ref-red { -fx-text-fill: #FF8191; }
+.dark .ref-blue { -fx-text-fill: #86AAFF; }
+.ref-bold { -fx-font-weight: bold; }
+.ref-name { -fx-font-size: 19px; -fx-font-weight: bold; }
+.ref-total { -fx-font-size: 85px; -fx-font-weight: bold; }
+.ref-timer { -fx-font-family: "Segoe UI"; -fx-font-size: 55px; -fx-font-weight: bold; -fx-cursor: hand; }
+.ref-phase { -fx-font-weight: bold; -fx-font-size: 14px; }
+.ref-corner { -fx-padding: 10 12 4 12; -fx-background-radius: 9; -fx-border-radius: 9; -fx-border-width: 2 1 1 1; }
+.ref-red-panel { -fx-background-color: #FCEEF0; -fx-border-color: #DC3545 #EBC4CC #EBC4CC #EBC4CC; }
+.ref-blue-panel { -fx-background-color: #EDF3FF; -fx-border-color: #2563EB #C5D6F8 #C5D6F8 #C5D6F8; }
+.dark .ref-red-panel { -fx-background-color: #371E29; -fx-border-color: #E96B80 #61333E #61333E #61333E; }
+.dark .ref-blue-panel { -fx-background-color: #1D2D4D; -fx-border-color: #759AFF #344B78 #344B78 #344B78; }
+.ref-clock { -fx-background-color: -cus-surface; -fx-background-radius: 9; -fx-border-radius: 9; -fx-border-color: -cus-border; -fx-padding: 6 12 8 12; }
+.ref-sanctions { -fx-background-color: -cus-surface; -fx-background-radius: 8; -fx-border-color: -cus-border; -fx-border-radius: 8; -fx-padding: 3 6; }
+.referee-view .ref-count { -fx-min-width: 48; -fx-padding: 0 8; -fx-font-size: 21px; -fx-font-weight: bold; -fx-background-color: transparent; -fx-border-color: transparent; }
+.referee-view .ref-count:hover { -fx-background-color: -cus-hover; }
+.referee-view .ref-minus { -fx-padding: 1 7; -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -cus-muted; -fx-font-size: 15px; }
+.referee-view .ref-minus:hover { -fx-background-color: -cus-hover; }
+.ref-pen-label { -fx-font-size: 13px; -fx-text-fill: -cus-muted; }
+.ref-judge-card { -fx-background-color: -cus-surface; -fx-background-radius: 7; -fx-border-radius: 7; -fx-border-color: -cus-border; -fx-padding: 1 10; }
+.ref-judge-card.ref-lead-red { -fx-border-color: #DC3545; }
+.ref-judge-card.ref-lead-blue { -fx-border-color: #497CF5; }
+.referee-view .ref-judge-value { -fx-font-size: 25px; -fx-font-weight: bold; -fx-padding: 0 8; -fx-background-color: transparent; -fx-border-color: transparent; }
+.referee-view .ref-judge-value:hover { -fx-background-color: -cus-hover; }
+.referee-view .ref-judge-value:disabled { -fx-opacity: 1; -fx-cursor: default; }
+.referee-view .ref-judge-value:disabled:hover { -fx-background-color: transparent; }
+.ref-card { -fx-padding: 11; -fx-background-color: -cus-surface; -fx-background-radius: 7; -fx-border-color: -cus-border; -fx-border-radius: 7; }
+.ref-slot-red { -fx-background-color: #FCEEF0; -fx-background-radius: 5; -fx-padding: 6 8; }
+.ref-slot-blue { -fx-background-color: #EDF3FF; -fx-background-radius: 5; -fx-padding: 6 8; }
+.dark .ref-slot-red { -fx-background-color: #371E29; }
+.dark .ref-slot-blue { -fx-background-color: #1D2D4D; }
+.ref-connector { -fx-stroke: -cus-muted; -fx-stroke-width: 1.3; }
+.ref-journal > .title { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 5 8; }
+.ref-journal { -fx-text-fill: -cus-muted; }
+.ref-journal > .content { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; }
+.ref-log-scroll, .ref-log-scroll > .viewport { -fx-background-color: -cus-surface; }
+.ref-log-scroll { -fx-padding: 6; }
+/* Audience display: separate fixed title rows, no operator controls. */
+.scoreboard { -fx-background-color: #14141B; -fx-font-family: "Segoe UI"; }
+.scoreboard .label { -fx-text-fill: #F5F5FA; }
+.scoreboard .sb-header { -fx-text-fill: #A4A4B7; -fx-font-size: 15px; -fx-font-weight: bold; }
+.sb-titles { -fx-padding: 7 12; -fx-background-radius: 10 10 0 0; }
+.sb-corner { -fx-background-radius: 0 0 10 10; -fx-min-height: 0; }
+.sb-red-card { -fx-background-color: #421E2A; }
+.sb-blue-card { -fx-background-color: #1D3056; }
+.sb-name { -fx-fill: #FFFFFF; -fx-font-size: 29px; -fx-font-weight: bold; }
+.sb-club { -fx-fill: #C4C4D0; -fx-font-size: 19px; }
+.sb-total, .sb-time { -fx-font-weight: bold; }
+.sb-time { -fx-font-family: "Segoe UI"; }
+.sb-phase { -fx-font-size: 21px; }
+.sb-result { -fx-font-size: 17px; -fx-text-fill: #C4C4D0; }
+.sb-pen { -fx-font-size: 23px; -fx-font-weight: bold; }
+.sb-pen-label { -fx-font-size: 15px; }
+.sb-judge { -fx-background-color: #22222D; -fx-background-radius: 7; -fx-padding: 3 14; }
+.sb-judge-score { -fx-font-size: 31px; -fx-font-weight: bold; }
+.scoreboard .sb-judge-number { -fx-font-size: 15px; -fx-text-fill: #B2B2C4; }
+.scoreboard .sb-red { -fx-text-fill: #FF8A9B; }
+.scoreboard .sb-blue { -fx-text-fill: #8CB0FF; }
+.scoreboard .sb-total { -fx-text-fill: #FFFFFF; }
+
+.ref-match-scroll, .ref-match-scroll > .viewport { -fx-background-color: -cus-background; -fx-background-insets: 0; -fx-padding: 0; }
+
+.sb-judge { -fx-border-color: #363644; -fx-border-radius: 7; }
+.sb-judge.sb-lead-red { -fx-border-color: #E96B80; }
+.sb-judge.sb-lead-blue { -fx-border-color: #759AFF; }
+
+/* v0.3: compact judge tiles, accessible penalties, shared dialogs */
+.ref-judge-card { -fx-padding: 5 10; -fx-min-height: 48; }
+.ref-judge-number { -fx-text-fill: -cus-muted; -fx-font-size: 13px; -fx-min-width: 72; -fx-alignment: center; }
+.referee-view .ref-judge-value { -fx-font-size: 26px; }
+.referee-view .button:focused { -fx-border-color: -cus-border; }
+.referee-view .ref-judge-value:focused, .referee-view .ref-count:focused, .referee-view .ref-minus:focused { -fx-border-color: transparent; }
+.referee-view .primary-button:focused { -fx-border-color: transparent; }
+.sb-pen-panel { -fx-background-color: #22222D; -fx-background-radius: 8; -fx-padding: 7 12; }
+.scoreboard .sb-pen { -fx-font-size: 32px; }
+.scoreboard .sb-pen-label { -fx-font-size: 21px; }
+.sb-judge { -fx-padding: 4 16; -fx-min-height: 44; }
+.scoreboard .sb-judge-number { -fx-font-size: 16px; }
+.cus-dialog { -fx-background-color: -cus-surface; -fx-padding: 18; }
+.cus-dialog > .content { -fx-padding: 8 0 16 0; }
+.cus-dialog > .button-bar > .container { -fx-padding: 8 0 0 0; }
+.cus-dialog .button { -fx-min-height: 34; }
+.cus-dialog .primary-button { -fx-background-color: -cus-primary; -fx-text-fill: white; }
+.cus-dialog .primary-button:hover { -fx-background-color: -cus-primary-hover; }
+.cus-dialog .spinner, .cus-dialog .spinner .increment-arrow-button, .cus-dialog .spinner .decrement-arrow-button { -fx-background-color: -cus-alt; -fx-border-color: -cus-border; }
+.cus-dialog .spinner .increment-arrow, .cus-dialog .spinner .decrement-arrow { -fx-background-color: -cus-muted; }
+
+/* v0.4: judge label above a centered score pair */
+.ref-judge-card { -fx-padding: 3 10; }
+.ref-judge-number { -fx-font-size: 12px; }
+.ref-judge-separator { -fx-text-fill: -cus-muted; -fx-font-size: 20px; }
+.sb-judge { -fx-padding: 3 14; }
+.scoreboard .sb-judge-number { -fx-font-size: 14px; }
+.scoreboard .sb-judge-separator { -fx-text-fill: #77778B; -fx-font-size: 24px; }

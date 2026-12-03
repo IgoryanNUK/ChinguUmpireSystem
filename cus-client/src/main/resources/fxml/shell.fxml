@@ -29,7 +29,7 @@
                 <ComboBox fx:id="workspaceBox" prefWidth="175" accessibleText="Демонстрационное рабочее пространство"/>
                 <Button fx:id="themeButton" text="Тёмная тема" onAction="#toggleTheme" styleClass="quiet-button"/>
             </HBox>
-            <VBox spacing="6" styleClass="page-header">
+            <VBox fx:id="pageHeader" spacing="6" styleClass="page-header">
                 <Label fx:id="pageTitle" styleClass="page-title"/>
                 <Label fx:id="pageDescription" styleClass="muted"/>
             </VBox>
@@ -42,7 +42,7 @@
             <Label text="Автономный режим · сервер не подключён" styleClass="muted"/>
             <Region HBox.hgrow="ALWAYS"/>
             <Label fx:id="workspaceStatus" styleClass="muted"/>
-            <Label text="v0.1.0" styleClass="muted"/>
+            <Label text="v0.2.0" styleClass="muted"/>
         </HBox>
     </bottom>
 </BorderPane>

@@ -1,6 +1,7 @@
 package ru.cus.client.ui.shell;
 
 import javafx.fxml.FXML;
+import ru.cus.client.ui.referee.RefereeView;
 import javafx.fxml.FXMLLoader;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -19,6 +20,8 @@ public final class ShellController {
     @FXML private Button collapseButton, themeButton, settingsButton;
     @FXML private ComboBox<Workspace> workspaceBox;
     @FXML private StackPane content;
+    @FXML private VBox pageHeader;
+    private boolean secretaryCollapsed;
 
     private final Map<Page, Node> cachedViews = new EnumMap<>(Page.class);
     private final Map<Page, Button> buttons = new EnumMap<>(Page.class);
@@ -35,6 +38,8 @@ public final class ShellController {
     }
 
     private void configureWorkspace(Workspace workspace) {
+        if (workspace == Workspace.REFEREE) { secretaryCollapsed = collapsed; collapsed = true; }
+        else if (cachedViews.containsKey(Page.MATCHES) && buttons.containsKey(Page.MATCHES)) collapsed = secretaryCollapsed;
         navigation.getChildren().clear();
         buttons.clear();
         for (Page page : workspace.pages()) {
@@ -51,7 +56,7 @@ public final class ShellController {
         }
         workspaceStatus.setText(workspace.toString() + " · деморежим");
         refreshSidebar();
-        show(Page.OVERVIEW);
+        show(workspace == Workspace.REFEREE ? Page.MATCHES : Page.OVERVIEW);
     }
 
     private Node icon(String path) {
@@ -66,7 +71,13 @@ public final class ShellController {
     }
 
     private void show(Page page) {
-        breadcrumb.setText("Рабочее пространство  /  " + page.title());
+        if (page != Page.MATCHES && cachedViews.get(Page.MATCHES) instanceof RefereeView referee) referee.pauseForNavigation();
+        boolean judicial = page == Page.MATCHES;
+        pageHeader.setVisible(!judicial);
+        pageHeader.setManaged(!judicial);
+        content.getStyleClass().remove("ref-content");
+        if (judicial) content.getStyleClass().add("ref-content");
+        breadcrumb.setText(judicial ? "Судейская система" : "Рабочее пространство  /  " + page.title());
         pageTitle.setText(page.title());
         pageDescription.setText(page.description());
         buttons.forEach((key, button) -> {
@@ -81,6 +92,7 @@ public final class ShellController {
                 view = switch (page) {
                     case OVERVIEW -> load("/fxml/overview.fxml");
                     case ATHLETES -> load("/fxml/athletes.fxml");
+                    case MATCHES -> new RefereeView();
                     default -> placeholder(page);
                 };
                 cachedViews.put(page, view);

@@ -1,0 +1,139 @@
+package ru.cus.scoring;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.LongSupplier;
+
+/** Single-owner state machine. Call all methods on one thread (FX thread in the client). */
+public final class FightEngine {
+    public enum Corner { RED, BLUE }
+    public enum Sanction { REMARK, WARNING }
+    public enum Phase { ROUND, BREAK, EXTRA }
+    public enum Outcome { RED_WIN, BLUE_WIN, DRAW, RED_DISQUALIFIED, BLUE_DISQUALIFIED }
+    public record Participant(String name, String club) {
+        public Participant {
+            name = Objects.requireNonNull(name).strip();
+            club = Objects.requireNonNullElse(club, "").strip();
+            if (name.isEmpty()) throw new IllegalArgumentException("Укажите имя спортсмена");
+        }
+    }
+    public record Config(int rounds, int roundSeconds, int breakSeconds, int extraSeconds) {
+        public Config {
+            if (rounds < 1 || rounds > 10 || roundSeconds < 1 || roundSeconds > 1800 ||
+                    breakSeconds < 1 || breakSeconds > 600 || extraSeconds < 1 || extraSeconds > 1800)
+                throw new IllegalArgumentException("Некорректная длительность или количество раундов");
+        }
+        public static Config defaults() { return new Config(2, 120, 60, 60); }
+    }
+    public record JudgeScore(int red, int blue) {}
+    public record Event(int secondsRemaining, Corner corner, String text) {}
+    public record Snapshot(Participant red, Participant blue, Config config, Phase phase,
+                           int round, int extra, int remaining, boolean running, boolean finished,
+                           boolean started, Outcome outcome, List<JudgeScore> judges,
+                           int redVotes, int blueVotes, int redRemarks, int blueRemarks,
+                           int redWarnings, int blueWarnings, List<Event> events) {
+        public Snapshot { judges = List.copyOf(judges); events = List.copyOf(events); }
+    }
+    private static final long SECOND = 1_000_000_000L;
+    private final LongSupplier clock;
+    private final Participant red, blue;
+    private final Config config;
+    private final int[][] scores = new int[4][2];
+    private final int[][] penalties = new int[2][2];
+    private final List<Event> events = new ArrayList<>();
+    private Phase phase = Phase.ROUND;
+    private int round = 1, extra;
+    private long remaining, deadline;
+    private boolean running, started;
+    private Outcome outcome;
+
+    public FightEngine(Participant red, Participant blue, Config config) {
+        this(red, blue, config, System::nanoTime);
+    }
+    public FightEngine(Participant red, Participant blue, Config config, LongSupplier clock) {
+        this.red = Objects.requireNonNull(red); this.blue = Objects.requireNonNull(blue);
+        this.config = Objects.requireNonNull(config); this.clock = Objects.requireNonNull(clock);
+        remaining = config.roundSeconds * SECOND;
+    }
+    public void start() {
+        tick();
+        if (outcome != null || running || remaining <= 0) return;
+        deadline = clock.getAsLong() + remaining;
+        running = true; started = true;
+    }
+    public void pause() { tick(); running = false; }
+    public void tick() {
+        if (!running) return;
+        long now = clock.getAsLong();
+        while (running) {
+            remaining = Math.max(0, deadline - now);
+            if (remaining > 0) return;
+            if (phase == Phase.ROUND && round < config.rounds) {
+                phase = Phase.BREAK;
+                deadline += config.breakSeconds * SECOND;
+            } else if (phase == Phase.BREAK) {
+                phase = Phase.ROUND; round++;
+                deadline += config.roundSeconds * SECOND;
+            } else {
+                running = false;
+            }
+        }
+    }
+    /** Advance an ordinary round or break early. Break starts automatically, next round starts automatically. */
+    public void advance() {
+        tick();
+        if (outcome != null) return;
+        if (phase == Phase.ROUND && round < config.rounds) {
+            phase = Phase.BREAK; remaining = config.breakSeconds * SECOND;
+            deadline = clock.getAsLong() + remaining; running = true; started = true;
+        } else if (phase == Phase.BREAK) {
+            phase = Phase.ROUND; round++; remaining = config.roundSeconds * SECOND;
+            deadline = clock.getAsLong() + remaining; running = true; started = true;
+        } else { remaining = 0; running = false; started = true; }
+    }
+    /** Extra round is armed, not started; individual scores are retained. */
+    public void extraRound() {
+        tick();
+        if (outcome != null || running || remaining > 0 || phase == Phase.BREAK ||
+                (phase == Phase.ROUND && round < config.rounds)) return;
+        phase = Phase.EXTRA; extra++; remaining = config.extraSeconds * SECOND;
+    }
+    public void setRemainingSeconds(int seconds) {
+        tick();
+        if (outcome != null || seconds < 0 || seconds > 1800) return;
+        running = false; remaining = seconds * SECOND;
+        if (seconds == 0) advance();
+    }
+    /** Shared input boundary for demo buttons and future ESP adapter. One press = one point. */
+    public boolean acceptJudgePress(int judgeNumber, Corner corner) {
+        Objects.requireNonNull(corner); tick();
+        if (judgeNumber < 1 || judgeNumber > 4 || !running || phase == Phase.BREAK || outcome != null) return false;
+        scores[judgeNumber - 1][corner.ordinal()]++;
+        event(corner, "№ " + judgeNumber); return true;
+    }
+    public boolean changeSanction(Corner corner, Sanction sanction, int delta) {
+        Objects.requireNonNull(corner); Objects.requireNonNull(sanction); tick();
+        if (outcome != null || (delta != 1 && delta != -1)) return false;
+        int c = corner.ordinal(), s = sanction.ordinal();
+        if (penalties[c][s] + delta < 0) return false;
+        penalties[c][s] += delta;
+        event(corner, (sanction == Sanction.REMARK ? "Замечание" : "Предупреждение") + (delta < 0 ? " −" : ""));
+        return true;
+    }
+    public void finish(Outcome result) { tick(); if (outcome == null) { running = false; outcome = Objects.requireNonNull(result); } }
+    private int seconds() { return (int)((remaining + SECOND - 1) / SECOND); }
+    private void event(Corner corner, String text) { events.add(new Event(seconds(), corner, text)); }
+    public Snapshot snapshot() {
+        tick();
+        var judges = new ArrayList<JudgeScore>(4); int rv = 0, bv = 0;
+        for (int[] score : scores) {
+            judges.add(new JudgeScore(score[0], score[1]));
+            if (score[0] > score[1]) rv++;
+            else if (score[1] > score[0]) bv++;
+        }
+        return new Snapshot(red, blue, config, phase, round, extra, seconds(), running, outcome != null,
+                started, outcome, judges, rv, bv, penalties[0][0], penalties[1][0],
+                penalties[0][1], penalties[1][1], events);
+    }
+}

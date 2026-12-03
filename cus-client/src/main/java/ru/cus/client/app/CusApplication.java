@@ -19,6 +19,8 @@ public final class CusApplication extends Application {
                 getClass().getResource("/styles/theme.css")).toExternalForm());
         scene.getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/styles/components.css")).toExternalForm());
+        scene.getStylesheets().add(Objects.requireNonNull(
+                getClass().getResource("/styles/referee.css")).toExternalForm());
         if (Font.getFamilies().contains("Inter")) {
             root.setStyle("-fx-font-family: 'Inter';");
         }
