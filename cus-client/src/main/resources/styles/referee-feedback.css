@@ -1,0 +1,21 @@
+/* Independent judge press indication. Applies even to non-clickable hardware score buttons. */
+.referee-view .ref-judge-value.ref-press-red,
+.referee-view .ref-judge-value.ref-press-red:disabled,
+.referee-view .ref-judge-value.ref-press-red:hover,
+.referee-view .ref-judge-value.ref-press-red:disabled:hover {
+    -fx-background-color: #DC3545;
+    -fx-background-radius: 6;
+    -fx-background-insets: 0;
+    -fx-text-fill: white;
+    -fx-opacity: 1;
+}
+.referee-view .ref-judge-value.ref-press-blue,
+.referee-view .ref-judge-value.ref-press-blue:disabled,
+.referee-view .ref-judge-value.ref-press-blue:hover,
+.referee-view .ref-judge-value.ref-press-blue:disabled:hover {
+    -fx-background-color: #2563EB;
+    -fx-background-radius: 6;
+    -fx-background-insets: 0;
+    -fx-text-fill: white;
+    -fx-opacity: 1;
+}

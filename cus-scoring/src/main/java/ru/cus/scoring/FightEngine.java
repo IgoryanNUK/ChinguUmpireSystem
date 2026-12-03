@@ -44,7 +44,7 @@ public final class FightEngine {
     private final List<Event> events = new ArrayList<>();
     private Phase phase = Phase.ROUND;
     private int round = 1, extra;
-    private long remaining, deadline;
+    private long remaining, deadline, activeSince;
     private boolean running, started;
     private Outcome outcome;
 
@@ -59,7 +59,8 @@ public final class FightEngine {
     public void start() {
         tick();
         if (outcome != null || running || remaining <= 0) return;
-        deadline = clock.getAsLong() + remaining;
+        activeSince = clock.getAsLong();
+        deadline = activeSince + remaining;
         running = true; started = true;
     }
     public void pause() { tick(); running = false; }
@@ -74,6 +75,7 @@ public final class FightEngine {
                 deadline += config.breakSeconds * SECOND;
             } else if (phase == Phase.BREAK) {
                 phase = Phase.ROUND; round++;
+                activeSince = deadline; // exact end of the break, not the next FX refresh
                 deadline += config.roundSeconds * SECOND;
             } else {
                 running = false;
@@ -86,10 +88,10 @@ public final class FightEngine {
         if (outcome != null) return;
         if (phase == Phase.ROUND && round < config.rounds) {
             phase = Phase.BREAK; remaining = config.breakSeconds * SECOND;
-            deadline = clock.getAsLong() + remaining; running = true; started = true;
+            activeSince = clock.getAsLong(); deadline = activeSince + remaining; running = true; started = true;
         } else if (phase == Phase.BREAK) {
             phase = Phase.ROUND; round++; remaining = config.roundSeconds * SECOND;
-            deadline = clock.getAsLong() + remaining; running = true; started = true;
+            activeSince = clock.getAsLong(); deadline = activeSince + remaining; running = true; started = true;
         } else { remaining = 0; running = false; started = true; }
     }
     /** Extra round is armed, not started; individual scores are retained. */
@@ -107,8 +109,14 @@ public final class FightEngine {
     }
     /** Shared input boundary for demo buttons and future ESP adapter. One press = one point. */
     public boolean acceptJudgePress(int judgeNumber, Corner corner) {
+        return acceptJudgePressAt(judgeNumber,corner,clock.getAsLong());
+    }
+    /** Reject inputs received before the current active interval (e.g. at the end of a break).
+     * receivedNanos must use the same monotonic clock as this engine. Never backdate a completed interval. */
+    public boolean acceptJudgePressAt(int judgeNumber, Corner corner, long receivedNanos) {
         Objects.requireNonNull(corner); tick();
         if (judgeNumber < 1 || judgeNumber > 4 || !running || phase == Phase.BREAK || outcome != null) return false;
+        if(receivedNanos-activeSince<0 || receivedNanos-deadline>=0 || receivedNanos-clock.getAsLong()>0) return false;
         scores[judgeNumber - 1][corner.ordinal()]++;
         event(corner, "№ " + judgeNumber); return true;
     }
