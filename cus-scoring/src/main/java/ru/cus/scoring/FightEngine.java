@@ -39,6 +39,7 @@ public final class FightEngine {
     private final LongSupplier clock;
     private final Participant red, blue;
     private final Config config;
+    // Raw points from judge presses; sanctions are applied only in the effective score.
     private final int[][] scores = new int[4][2];
     private final int[][] penalties = new int[2][2];
     private final List<Event> events = new ArrayList<>();
@@ -132,13 +133,21 @@ public final class FightEngine {
     public void finish(Outcome result) { tick(); if (outcome == null) { running = false; outcome = Objects.requireNonNull(result); } }
     private int seconds() { return (int)((remaining + SECOND - 1) / SECOND); }
     private void event(Corner corner, String text) { events.add(new Event(seconds(), corner, text)); }
+    /** Each complete group of three remarks and each warning deduct one point per judge. */
+    private int deduction(Corner corner) {
+        int[] sanctions = penalties[corner.ordinal()];
+        return sanctions[Sanction.REMARK.ordinal()] / 3 + sanctions[Sanction.WARNING.ordinal()];
+    }
     public Snapshot snapshot() {
         tick();
         var judges = new ArrayList<JudgeScore>(4); int rv = 0, bv = 0;
+        int redDeduction = deduction(Corner.RED), blueDeduction = deduction(Corner.BLUE);
         for (int[] score : scores) {
-            judges.add(new JudgeScore(score[0], score[1]));
-            if (score[0] > score[1]) rv++;
-            else if (score[1] > score[0]) bv++;
+            int effectiveRed = score[Corner.RED.ordinal()] - redDeduction;
+            int effectiveBlue = score[Corner.BLUE.ordinal()] - blueDeduction;
+            judges.add(new JudgeScore(effectiveRed, effectiveBlue));
+            if (effectiveRed > effectiveBlue) rv++;
+            else if (effectiveBlue > effectiveRed) bv++;
         }
         return new Snapshot(red, blue, config, phase, round, extra, seconds(), running, outcome != null,
                 started, outcome, judges, rv, bv, penalties[0][0], penalties[1][0],
