@@ -1,0 +1,17 @@
+server:
+  address: ${CUS_BIND_ADDRESS:127.0.0.1}
+  port: ${CUS_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+spring:
+  application:
+    name: cus-server
+cus:
+  database:
+    host: ${CUS_DB_HOST:127.0.0.1}
+    port: ${CUS_DB_PORT:5432}
+    user: ${CUS_DB_USER:cus}
+    password: ${CUS_DB_PASSWORD:chingu}
+    ssl-mode: ${CUS_DB_SSL_MODE:prefer}
+  admin-password: ${CUS_ADMIN_PASSWORD:chinguchingu}
