@@ -22,6 +22,7 @@ public final class RefereeView extends VBox {
     private final DemoBracket bracket = new DemoBracket();
     private final ScoreboardWindow scoreboard = new ScoreboardWindow();
     private final StackPane body = new StackPane();
+    private final HBox topBar;
     private final Button bracketNav, freeNav, matchNav, display;
     private final Timeline ticker;
     private final List<String> freeResults = new ArrayList<>();
@@ -49,20 +50,31 @@ public final class RefereeView extends VBox {
     private VBox logRows;
     private int renderedEvents = -1;
 
-    public RefereeView() {
-        super(9); getStyleClass().add("referee-view"); setMinSize(0,0);
+    /** The tournament host owns persistence. Demo and free bouts never call these methods. */
+    public interface OfficialActions {
+        void finish(Outcome outcome,Snapshot snapshot,String reason,Runnable committed);
+        void cancel(Runnable committed);
+    }
+    private final boolean managed;
+    private Node queueView;
+    private OfficialActions official;
+    private String officialContext="";
+    private boolean officialRound;
+    public RefereeView(){this(null);}
+    public RefereeView(String matName) {
+        super(9); managed=matName!=null; getStyleClass().add("referee-view"); setMinSize(0,0);
         getStylesheets().add(java.util.Objects.requireNonNull(getClass().getResource("/styles/referee-feedback.css")).toExternalForm());
         bracketNav = button("Пульки", ()->navigate(Screen.BRACKET));
         freeNav = button("Свободный бой", ()->navigate(Screen.FREE));
-        matchNav = button("Поединок", ()->navigate(Screen.MATCH));
+        matchNav = button(managed?"Бой":"Поединок", ()->navigate(Screen.MATCH));
         display = button("Табло", ()->{ if(engine!=null) scoreboard.open(getScene().getWindow(),engine.snapshot()); });
         hardwareButton = button("Поиск блока…", this::configureHardware);
-        HBox top = new HBox(6, bracketNav,freeNav,matchNav,spacer(),hardwareButton,label("Ковёр 1","muted"),display);
-        top.setAlignment(Pos.CENTER_LEFT); getChildren().addAll(top,body); VBox.setVgrow(body,Priority.ALWAYS);body.setMinSize(0,0);
-        renderScreen(Screen.BRACKET);
+        HBox top = managed?new HBox(6,matchNav,bracketNav,freeNav,spacer(),hardwareButton,label(matName,"muted"),display):new HBox(6,bracketNav,freeNav,matchNav,spacer(),hardwareButton,label("Ковёр 1","muted"),display);
+        topBar=top;top.setAlignment(Pos.CENTER_LEFT); getChildren().addAll(top,body); VBox.setVgrow(body,Priority.ALWAYS);body.setMinSize(0,0);
+        renderScreen(managed?Screen.MATCH:Screen.BRACKET);
         ticker = new Timeline(new KeyFrame(Duration.millis(40),e->{readHardware();refresh();})); ticker.setCycleCount(Animation.INDEFINITE);
         addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e->{
-            if(current==Screen.MATCH && e.getCode()==javafx.scene.input.KeyCode.SPACE && engine!=null && !engine.snapshot().finished() && !(getScene().getFocusOwner() instanceof TextInputControl)){
+            if(current==Screen.MATCH && timer!=null && e.getCode()==javafx.scene.input.KeyCode.SPACE && engine!=null && !engine.snapshot().finished() && !(getScene().getFocusOwner() instanceof TextInputControl)){
                 toggleTimer();e.consume();
             }
         });
@@ -123,7 +135,7 @@ public final class RefereeView extends VBox {
         if(hardware==null)return;
         SerialJudgeController.Received event;
         while((event=hardware.poll())!=null){
-            if(current!=Screen.MATCH||engine==null)continue;
+            if(current!=Screen.MATCH||engine==null||timer==null)continue;
             var p=event.press();
             if(p.judge()>4)continue;
             Corner corner=Corner.valueOf(p.side().name());
@@ -165,14 +177,40 @@ public final class RefereeView extends VBox {
         refresh();
     }
     public void pauseForNavigation() { if(engine!=null)engine.pause(); refresh(); }
-    private void navigate(Screen target) { if(target==Screen.MATCH&&engine==null)return; if(target!=Screen.MATCH)pauseForNavigation();renderScreen(target); }
+    public void addWorkspaceControls(Node... controls){if(managed)topBar.getChildren().addAll(controls);}
+    public void setQueueView(Node queue){queueView=queue;if(managed&&current==Screen.BRACKET)renderScreen(Screen.BRACKET);}
+    public void showQueue(){navigate(Screen.BRACKET);}
+    public boolean hasOfficial(){return official!=null;}
+    public boolean readyForOfficial(){return official==null&&canReplace();}
+    public void beginOfficial(Participant red,Participant blue,Config config,String caption,boolean round,OfficialActions actions){
+        if(!managed||official!=null)throw new IllegalStateException("Official bout already open");
+        official=actions;officialContext=caption;officialRound=round;simulation=false;create(red,blue,config,-1);
+    }
+    public boolean canExitManaged(){if(official!=null){pauseForNavigation();return confirm("Незавершённый бой","Официальная попытка останется на сервере, но локальный счёт и время будут потеряны. Выйти?");}return true;}
+    public void dispose(){pauseForNavigation();ticker.stop();stopHardware();scoreboard.close();}
+    private void navigate(Screen target) {
+        if(!managed&&target==Screen.MATCH&&engine==null)return;
+        if(managed&&target==Screen.FREE&&official!=null)return;
+        if(target!=Screen.MATCH)pauseForNavigation();
+        if(managed&&target==Screen.FREE&&engine!=null&&match==-1&&!engine.snapshot().finished()){renderScreen(Screen.MATCH);return;}
+        if(managed&&target==Screen.MATCH&&official==null){current=Screen.MATCH;pauseForNavigation();renderIdle();return;}
+        renderScreen(target);
+    }
+    private void renderIdle(){
+        for(Button b:List.of(bracketNav,freeNav,matchNav))b.getStyleClass().remove("ref-nav-active");matchNav.getStyleClass().add("ref-nav-active");
+        Label hint=label("Выберите бой в пульке","section-title");VBox empty=new VBox(10,hint,button("Пульки",this::showQueue));empty.setAlignment(Pos.CENTER);
+        body.getChildren().setAll(empty);timer=null;refresh();
+    }
     private void renderScreen(Screen target) {
-        current=target; for(Button b:List.of(bracketNav,freeNav,matchNav))b.getStyleClass().remove("ref-nav-active");
-        (target==Screen.BRACKET?bracketNav:target==Screen.FREE?freeNav:matchNav).getStyleClass().add("ref-nav-active");
-        body.getChildren().setAll(switch(target){case BRACKET->bracketView();case FREE->freeView();case MATCH->matchView();});
+        current=target;
+        if(managed&&target==Screen.MATCH&&engine==null){renderIdle();return;}
+        for(Button b:List.of(bracketNav,freeNav,matchNav))b.getStyleClass().remove("ref-nav-active");
+        (target==Screen.BRACKET?bracketNav:target==Screen.FREE||managed&&target==Screen.MATCH&&official==null?freeNav:matchNav).getStyleClass().add("ref-nav-active");
+        body.getChildren().setAll(switch(target){case BRACKET->managed?(queueView==null?new Label("Загрузка очереди…"):queueView):bracketView();case FREE->freeView();case MATCH->matchView();});
         refresh();
     }
     private boolean canReplace() {
+        if(official!=null)return false;
         if(engine==null || engine.snapshot().finished())return true;
         Snapshot s=engine.snapshot();
         if(!s.started() && s.events().isEmpty())return true;
@@ -194,7 +232,7 @@ public final class RefereeView extends VBox {
         create(bracket.participant(index,true),bracket.participant(index,false),bracketConfig,index);
     }
     private void swapCorners() {
-        if(engine==null||engine.snapshot().finished())return;
+        if(engine==null||engine.snapshot().finished()||official!=null)return;
         engine.pause();Snapshot s=engine.snapshot();refresh();
         if((s.started()||!s.events().isEmpty())&&!confirm("Поменять углы", "Счёт, санкции и таймер будут сброшены. Начать бой с переставленными углами?"))return;
         if(match>=0){bracket.swap(match);create(bracket.participant(match,true),bracket.participant(match,false),s.config(),match);}
@@ -202,6 +240,7 @@ public final class RefereeView extends VBox {
     }
     private void repeat() {
         if(engine==null)return; engine.pause();Snapshot s=engine.snapshot();refresh();
+        if(official!=null){if(confirm("Отменить бой","Текущая попытка будет отменена. Бой можно будет начать заново из пульки."))official.cancel(this::officialCommitted);return;}
         if(!confirm("Провести бой заново", "Сбросить счёт, санкции, журнал и таймер?"))return;
         if(match>=0)bracket.clearResult(match);
         create(s.red(),s.blue(),s.config(),match);
@@ -255,7 +294,7 @@ public final class RefereeView extends VBox {
     }
     private void editBracketConfig(){Optional<Config> c=configDialog(bracketConfig);c.ifPresent(value->bracketConfig=value);}
     private Node freeView(){
-        TextField rn=field(freeRed.name(),"Фамилия и имя"),rc=field(freeRed.club(),"Клуб"),bn=field(freeBlue.name(),"Фамилия и имя"),bc=field(freeBlue.club(),"Клуб");
+        TextField rn=field(managed&&freeResults.isEmpty()&&engine==null?"":freeRed.name(),"Фамилия и имя"),rc=field(managed&&freeResults.isEmpty()&&engine==null?"":freeRed.club(),"Клуб"),bn=field(managed&&freeResults.isEmpty()&&engine==null?"":freeBlue.name(),"Фамилия и имя"),bc=field(managed&&freeResults.isEmpty()&&engine==null?"":freeBlue.club(),"Клуб");
         VBox r=new VBox(8,label("Красный","ref-red"),rn,rc),b=new VBox(8,label("Синий","ref-blue"),bn,bc);r.getStyleClass().add("ref-card");b.getStyleClass().add("ref-card");HBox corners=new HBox(12,r,b);HBox.setHgrow(r,Priority.ALWAYS);HBox.setHgrow(b,Priority.ALWAYS);r.setMaxWidth(Double.MAX_VALUE);b.setMaxWidth(Double.MAX_VALUE);
         Spinner<Integer> rounds=spinner(1,10,freeConfig.rounds()), duration=spinner(1,1800,freeConfig.roundSeconds()), rest=spinner(1,600,freeConfig.breakSeconds()), ex=spinner(1,1800,freeConfig.extraSeconds());
         GridPane form=formGrid();form.addRow(0,label("Раунды"),rounds,label("Раунд, с"),duration);form.addRow(1,label("Перерыв, с"),rest,label("Доп. раунд, с"),ex);
@@ -268,7 +307,7 @@ public final class RefereeView extends VBox {
     }
     private Node matchView(){
         context=label("","muted");sim=button(simulation?"Симуляция ✓":"Симуляция",()->{simulation=!simulation;acceptAfter=System.nanoTime();refresh();});
-        swap=button("⇄ Углы",this::swapCorners);restart=button("Заново",this::repeat);settings=button("Раунды",this::editActiveConfig);
+        swap=button("⇄ Углы",this::swapCorners);restart=button(official!=null?"Отменить бой":"Заново",this::repeat);settings=button("Раунды",this::editActiveConfig);
         HBox bar=new HBox(6,context,spacer(),sim,swap,restart,settings);bar.setAlignment(Pos.CENTER_LEFT);
         redName=label("","ref-name");blueName=label("","ref-name");redClub=label("","muted");blueClub=label("","muted");redTotal=label("","ref-total","ref-red");blueTotal=label("","ref-total","ref-blue");
         VBox r=corner(redName,redClub,redTotal,"ref-red-panel"), b=corner(blueName,blueClub,blueTotal,"ref-blue-panel");
@@ -316,25 +355,29 @@ public final class RefereeView extends VBox {
     }
     private void finish(){
         engine.pause();refresh();Snapshot s=engine.snapshot();
-        List<Outcome> choices=new ArrayList<>(List.of(Outcome.RED_WIN,Outcome.BLUE_WIN,Outcome.RED_DISQUALIFIED,Outcome.BLUE_DISQUALIFIED));if(match<0)choices.add(Outcome.DRAW);
+        List<Outcome> choices=new ArrayList<>(List.of(Outcome.RED_WIN,Outcome.BLUE_WIN,Outcome.RED_DISQUALIFIED,Outcome.BLUE_DISQUALIFIED));if(match<0&&(official==null||officialRound))choices.add(Outcome.DRAW);
         // Use explicit radio labels via a ComboBox dialog, not enum identifiers.
         Dialog<ButtonType> selection=dialog("Завершить бой");ComboBox<Outcome> combo=new ComboBox<>();combo.getItems().setAll(choices);combo.setConverter(new javafx.util.StringConverter<>(){@Override public String toString(Outcome o){return o==null?"":outcomeText(o,s);}@Override public Outcome fromString(String value){return null;}});combo.setMaxWidth(Double.MAX_VALUE);
-        if(s.redVotes()!=s.blueVotes())combo.setValue(s.redVotes()>s.blueVotes()?Outcome.RED_WIN:Outcome.BLUE_WIN);else if(match<0)combo.setValue(Outcome.DRAW);
-        selection.getDialogPane().setContent(new VBox(10,label(s.redVotes()+" : "+s.blueVotes(),"section-title"),combo));Button ok=(Button)selection.getDialogPane().lookupButton(ButtonType.OK);ok.disableProperty().bind(combo.valueProperty().isNull());
-        if(!accepted(selection))return;Outcome outcome=combo.getValue();engine.finish(outcome);Snapshot end=engine.snapshot();String score=end.redVotes()+":"+end.blueVotes();
+        if(s.redVotes()!=s.blueVotes())combo.setValue(s.redVotes()>s.blueVotes()?Outcome.RED_WIN:Outcome.BLUE_WIN);else if(match<0&&(official==null||officialRound))combo.setValue(Outcome.DRAW);
+        TextArea why=new TextArea();why.setPromptText("Причина решения");why.setPrefRowCount(2);
+        java.util.function.Predicate<Outcome> needsReason=o->official!=null&&o!=null&&(o==Outcome.RED_DISQUALIFIED||o==Outcome.BLUE_DISQUALIFIED||o!=(s.redVotes()>s.blueVotes()?Outcome.RED_WIN:s.redVotes()<s.blueVotes()?Outcome.BLUE_WIN:Outcome.DRAW));
+        Runnable reasonVisibility=()->{why.setVisible(needsReason.test(combo.getValue()));why.setManaged(why.isVisible());};combo.valueProperty().addListener((o,a,b)->reasonVisibility.run());reasonVisibility.run();
+        selection.getDialogPane().setContent(new VBox(10,label(s.redVotes()+" : "+s.blueVotes(),"section-title"),combo,why));Button ok=(Button)selection.getDialogPane().lookupButton(ButtonType.OK);ok.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(()->combo.getValue()==null||needsReason.test(combo.getValue())&&why.getText().isBlank(),combo.valueProperty(),why.textProperty()));
+        if(!accepted(selection))return;Outcome outcome=combo.getValue();if(official!=null){official.finish(outcome,s,why.getText().strip(),this::officialCommitted);return;}engine.finish(outcome);Snapshot end=engine.snapshot();String score=end.redVotes()+":"+end.blueVotes();
         if(match>=0)bracket.finish(match,outcome,score);else freeResults.add(end.red().name()+" — "+end.blue().name()+" · "+score+" · "+resultText(end));
         refresh();renderScreen(match>=0?Screen.BRACKET:Screen.FREE);
     }
+    private void officialCommitted(){official=null;engine=null;timer=null;scoreboard.close();renderScreen(Screen.BRACKET);}
     private void editTime(){engine.pause();refresh();Dialog<ButtonType>d=dialog("Изменить время");int remaining=engine.snapshot().remaining();Spinner<Integer> min=spinner(0,30,remaining/60),sec=spinner(0,59,remaining%60);GridPane grid=formGrid();grid.addRow(0,label("Минуты"),min);grid.addRow(1,label("Секунды"),sec);d.getDialogPane().setContent(grid);if(accepted(d)){int value=min.getValue()*60+sec.getValue();if(value>1800){error("Максимум 30 минут");return;}engine.setRemainingSeconds(value);refresh();}}
-    private void editActiveConfig(){engine.pause();refresh();Snapshot s=engine.snapshot();Optional<Config> cfg=configDialog(s.config());if(cfg.isEmpty())return;if((s.started()||!s.events().isEmpty())&&!confirm("Настройки раундов","Изменение настроек сбросит текущий бой."))return;if(match>=0)bracketConfig=cfg.get();else freeConfig=cfg.get();create(s.red(),s.blue(),cfg.get(),match);}
+    private void editActiveConfig(){if(official!=null)return;engine.pause();refresh();Snapshot s=engine.snapshot();Optional<Config> cfg=configDialog(s.config());if(cfg.isEmpty())return;if((s.started()||!s.events().isEmpty())&&!confirm("Настройки раундов","Изменение настроек сбросит текущий бой."))return;if(match>=0)bracketConfig=cfg.get();else freeConfig=cfg.get();create(s.red(),s.blue(),cfg.get(),match);}
     private Optional<Config> configDialog(Config config){Dialog<ButtonType>d=dialog("Раунды");Spinner<Integer> rounds=spinner(1,10,config.rounds()),duration=spinner(1,1800,config.roundSeconds()),rest=spinner(1,600,config.breakSeconds()),extra=spinner(1,1800,config.extraSeconds());GridPane g=formGrid();g.addRow(0,label("Раунды"),rounds);g.addRow(1,label("Раунд, с"),duration);g.addRow(2,label("Перерыв, с"),rest);g.addRow(3,label("Доп. раунд, с"),extra);d.getDialogPane().setContent(g);return accepted(d)?Optional.of(new Config(rounds.getValue(),duration.getValue(),rest.getValue(),extra.getValue())):Optional.empty();}
     private void refresh(){
         refreshHardware();
-        if(engine==null){matchNav.setDisable(true);display.setDisable(true);return;}
-        Snapshot s=engine.snapshot();matchNav.setDisable(s.finished());display.setDisable(false);scoreboard.update(s);if(current!=Screen.MATCH||timer==null)return;
-        context.setText(match<0?"Свободный поединок":"Бой "+(24+match)+" · "+(match==2?"Финал":"Полуфинал"));
+        if(engine==null){matchNav.setDisable(!managed);freeNav.setDisable(false);display.setDisable(true);return;}
+        Snapshot s=engine.snapshot();matchNav.setDisable(!managed&&s.finished());freeNav.setDisable(official!=null);display.setDisable(false);scoreboard.update(s);if(current!=Screen.MATCH||timer==null)return;
+        context.setText(official!=null?officialContext:match<0?"Свободный поединок":"Бой "+(24+match)+" · "+(match==2?"Финал":"Полуфинал"));
         setTitle(redName,s.red().name());setTitle(blueName,s.blue().name());setTitle(redClub,s.red().club());setTitle(blueClub,s.blue().club());redTotal.setText(""+s.redVotes());blueTotal.setText(""+s.blueVotes());timer.setText(format(s.remaining()));phase.setText(phase(s));
-        start.setText(s.running()?"Ⅱ  Пауза":"▶  Старт");start.setDisable(s.finished()||s.remaining()==0);advance.setDisable(s.finished()||s.remaining()==0);timeEdit.setDisable(s.finished());finish.setDisable(s.finished());restart.setDisable(s.finished());swap.setDisable(s.finished());settings.setDisable(s.finished());extra.setDisable(s.finished()||s.running()||s.remaining()>0||s.phase()==Phase.BREAK||(s.phase()==Phase.ROUND&&s.round()<s.config().rounds()));
+        start.setText(s.running()?"Ⅱ  Пауза":"▶  Старт");start.setDisable(s.finished()||s.remaining()==0);advance.setDisable(s.finished()||s.remaining()==0);timeEdit.setDisable(s.finished());finish.setDisable(s.finished());restart.setDisable(s.finished());swap.setDisable(s.finished()||official!=null);settings.setDisable(s.finished()||official!=null);extra.setDisable(s.finished()||s.running()||s.remaining()>0||s.phase()==Phase.BREAK||(s.phase()==Phase.ROUND&&s.round()<s.config().rounds()));
         sim.setText(simulation?"Симуляция ✓":"Симуляция");
         int[][] counts={{s.redRemarks(),s.blueRemarks()},{s.redWarnings(),s.blueWarnings()}};
         for(int i=0;i<2;i++)for(int j=0;j<2;j++){sanctions[i][j].setText(""+counts[i][j]);sanctions[i][j].setDisable(s.finished());minus[i][j].setDisable(s.finished()||counts[i][j]==0);}
@@ -386,3 +429,4 @@ public final class RefereeView extends VBox {
     private boolean confirm(String title,String message){Alert a=new Alert(Alert.AlertType.CONFIRMATION,message,ButtonType.OK,ButtonType.CANCEL);a.setTitle(title);a.setHeaderText(null);a.initOwner(getScene().getWindow());styleDialog(a);return a.showAndWait().filter(ButtonType.OK::equals).isPresent();}
     private void error(String text){Alert a=new Alert(Alert.AlertType.ERROR,text,ButtonType.OK);a.setTitle("Ошибка");a.setHeaderText(null);a.initOwner(getScene().getWindow());styleDialog(a);((Button)a.getDialogPane().lookupButton(ButtonType.OK)).setText("Закрыть");a.showAndWait();}
 }
+

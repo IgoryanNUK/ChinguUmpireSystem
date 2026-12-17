@@ -50,9 +50,21 @@ public class TotalController {
     public void archive(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id) {
         run(token,tournamentId,true,(db,t)->{service.archive(db,id);return null;});
     }
+    @PutMapping("/categories/{id}/name")
+    public CategoryView rename(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody RenameInput body) {
+        return run(token,tournamentId,true,(db,t)->service.rename(db,t.ageReferenceDate(),id,body));
+    }
+    @PostMapping("/categories/{id}/remove")
+    public Total remove(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id) {
+        return run(token,tournamentId,true,(db,t)->service.remove(db,t.ageReferenceDate(),id));
+    }
     @PostMapping("/categories/{id}/approve")
     public Revision approve(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody(required=false) ApprovalInput body) {
         return run(token,tournamentId,true,(db,t)->service.approve(db,t.ageReferenceDate(),id,body));
+    }
+    @PostMapping("/totals/approve")
+    public List<Revision> approveBatch(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@RequestBody BatchApprovalInput body) {
+        return run(token,tournamentId,true,(db,t)->service.approveBatch(db,t.ageReferenceDate(),body));
     }
     @GetMapping("/categories/{id}/revisions")
     public List<Revision> revisions(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id) {
@@ -66,3 +78,4 @@ public class TotalController {
     @ExceptionHandler(DataIntegrityViolationException.class) public ResponseEntity<Map<String,String>> integrity(DataIntegrityViolationException e) {return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message","Data violates a database constraint"));}
     @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class}) public ResponseEntity<Map<String,String>> bad(Exception e) {return ResponseEntity.badRequest().body(Map.of("message","Invalid JSON, UUID or enum value"));}
 }
+

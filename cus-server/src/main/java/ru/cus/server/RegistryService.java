@@ -3,6 +3,9 @@ package ru.cus.server;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.util.Objects;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -107,7 +110,23 @@ public class RegistryService {
                     a.declaredWeight(),a.measuredWeight(),a.clubId(),a.coachId(),a.medicalStatus().name(),a.status().name(),id),"Athlete");
         return athlete(db,date,id);
     }
-    public void deleteAthlete(JdbcTemplate db, UUID id) { changed(db.update("DELETE FROM athletes WHERE id=?",id),"Athlete"); }
+    public void deleteAthlete(JdbcTemplate db, UUID id) {
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(Objects.requireNonNull(db.getDataSource())));
+        tx.executeWithoutResult(status -> {
+            // Lock the athlete and entries before checking immutable history. Foreign keys
+            // remain the final guard against concurrent references; any failure rolls back all deletes.
+            one(db.query("SELECT id FROM athletes WHERE id=? FOR UPDATE",(r,i)->r.getObject(1,UUID.class),id),"Athlete");
+            db.query("SELECT id FROM entries WHERE athlete_id=? ORDER BY id FOR UPDATE",(r,i)->r.getObject(1,UUID.class),id);
+            if(Boolean.TRUE.equals(db.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM category_revision_members m JOIN entries e ON e.id=m.entry_id WHERE e.athlete_id=?)
+                    OR EXISTS(SELECT 1 FROM match_attempts m JOIN entries e ON e.id=m.red_entry_id OR e.id=m.blue_entry_id WHERE e.athlete_id=?)
+                    """,Boolean.class,id,id)))
+                throw ApiException.conflict("Athlete has approved category or match history; use withdrawal instead");
+            db.update("DELETE FROM category_members WHERE entry_id IN (SELECT id FROM entries WHERE athlete_id=?)",id);
+            db.update("DELETE FROM entries WHERE athlete_id=?",id);
+            changed(db.update("DELETE FROM athletes WHERE id=?",id),"Athlete");
+        });
+    }
 
     public List<Entry> entries(JdbcTemplate db, UUID athleteId, UUID disciplineId) {
         String order = " ORDER BY athlete_id,discipline_id,id";
@@ -172,3 +191,4 @@ public class RegistryService {
     }
     private static void changed(int n,String entity) { if (n == 0) throw new ApiException(HttpStatus.NOT_FOUND,entity+" not found"); }
 }
+

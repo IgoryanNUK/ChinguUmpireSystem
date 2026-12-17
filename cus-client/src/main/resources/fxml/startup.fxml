@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="ru.cus.client.ui.startup.StartupController" fx:id="root" styleClass="startup">
+    <center>
+        <ScrollPane fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" styleClass="startup-scroll">
+            <content>
+                <StackPane styleClass="startup-center">
+                    <VBox fx:id="body" maxWidth="360" maxHeight="-Infinity" alignment="CENTER_LEFT" spacing="14"/>
+                </StackPane>
+            </content>
+        </ScrollPane>
+    </center>
+    <bottom>
+        <HBox styleClass="startup-footer" spacing="6" alignment="CENTER_LEFT">
+            <Button fx:id="serverButton" text="Сервер" onAction="#openServer" styleClass="startup-quiet"/>
+            <Button fx:id="settingsButton" text="Настройки" onAction="#openSettings" styleClass="startup-quiet"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Label text="v0.1.0" styleClass="muted"/>
+            <Button fx:id="themeButton" text="Тёмная тема" onAction="#toggleTheme" styleClass="startup-quiet"/>
+        </HBox>
+    </bottom>
+</BorderPane>

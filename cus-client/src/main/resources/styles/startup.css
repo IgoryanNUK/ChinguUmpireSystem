@@ -1,0 +1,158 @@
+.startup { -fx-background-color: -cus-background; }
+.startup .startup-center { -fx-padding: 24; }
+.startup .startup-footer { -fx-background-color: -cus-surface; -fx-border-color: -cus-border transparent transparent transparent; -fx-padding: 8 14; }
+.startup .startup-brand { -fx-text-fill: -cus-accent; -fx-font-size: 34px; -fx-font-weight: bold; }
+.startup .startup-brand-subtitle { -fx-text-fill: -cus-muted; -fx-font-size: 12px; -fx-font-weight: bold; }
+.startup .startup-title { -fx-font-size: 23px; -fx-font-weight: bold; }
+.startup .startup-choice { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-background-radius: 6; -fx-min-height: 60; -fx-padding: 14 18; -fx-font-size: 16px; -fx-font-weight: bold; -fx-alignment: CENTER_LEFT; }
+.startup .startup-choice:hover { -fx-background-color: -cus-hover; }
+.startup .startup-choice:focused { -fx-border-color: -cus-accent; }
+.startup .startup-choice .nav-icon { -fx-stroke: -cus-accent; }
+.startup .startup-quiet { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: -cus-muted; -fx-padding: 6 8; }
+.startup .startup-quiet:hover { -fx-background-color: -cus-hover; -fx-text-fill: -cus-text; }
+.startup .startup-quiet:focused { -fx-border-color: -cus-accent; }
+.startup .startup-submit { -fx-min-height: 52; -fx-font-size: 15px; -fx-font-weight: bold; }
+.startup .startup-code { -fx-font-size: 22px; -fx-alignment: CENTER; -fx-min-height: 54; }
+.startup .startup-error { -fx-text-fill: -cus-warning; -fx-font-size: 12px; }
+.startup .check-box { -fx-text-fill: -cus-text; }
+.startup .check-box .box { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-border-radius: 3; }
+.startup .check-box:focused .box { -fx-border-color: -cus-accent; }
+.startup .check-box:selected .box { -fx-background-color: -cus-primary; -fx-border-color: -cus-primary; }
+.startup .check-box:selected .mark { -fx-background-color: white; }
+.startup .titled-pane { -fx-text-fill: -cus-text; }
+.startup .titled-pane > .title { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 7 10; }
+.startup .titled-pane:focused > .title { -fx-border-color: -cus-accent; }
+.startup .titled-pane > .title > .arrow-button > .arrow { -fx-background-color: -cus-muted; }
+.startup .titled-pane > .content { -fx-background-color: -cus-background; -fx-border-color: transparent; -fx-padding: 10 0 0 0; }
+
+.startup .startup-password { -fx-min-height: 54; -fx-font-size: 16px; }
+.startup .startup-connected { -fx-text-fill: -cus-success; }
+.startup .startup-check { -fx-min-height: 52; -fx-font-size: 14px; -fx-background-color: -cus-surface; -fx-border-color: -cus-border; }
+.startup .startup-check:hover { -fx-background-color: -cus-hover; }
+.startup .startup-check:focused { -fx-border-color: -cus-accent; }
+.startup .startup-scroll, .startup .startup-scroll > .viewport { -fx-background-color: -cus-background; }
+
+.startup-dialog { -fx-background-color: -cus-background; }
+.startup-dialog .content.label { -fx-text-fill: -cus-text; }
+.startup-dialog .check-box { -fx-text-fill: -cus-text; }
+.startup-dialog .text-area { -fx-text-fill: -cus-text; -fx-control-inner-background: -cus-surface; }
+
+.startup-dialog .startup-error { -fx-text-fill: -cus-warning; -fx-font-size: 12px; }
+
+/* Shared modal surface, without stock confirmation graphics or OS title bar. */
+.cus-dialog {
+    -fx-background-color: -cus-surface;
+    -fx-border-color: -cus-border;
+    -fx-border-width: 1;
+    -fx-padding: 20;
+}
+.cus-dialog > .content { -fx-padding: 0; }
+.cus-dialog .section-title { -fx-font-size: 19px; }
+.cus-dialog > .button-bar > .container { -fx-padding: 20 0 0 0; }
+.cus-dialog .button-bar .button { -fx-min-height: 40; -fx-min-width: 112; -fx-pref-width: -1; -fx-padding: 9 16; -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-text-fill: -cus-text; }
+.cus-dialog .button-bar .button:hover { -fx-background-color: -cus-hover; }
+.cus-dialog .button-bar .button.primary-button, .cus-dialog .button-bar .button:default { -fx-background-color: -cus-primary; -fx-text-fill: white; -fx-border-color: -cus-primary; }
+.cus-dialog .button-bar .button.quiet-button:default { -fx-background-color: -cus-surface; -fx-text-fill: -cus-text; -fx-border-color: -cus-border; }
+.cus-dialog .button-bar .button.primary-button:hover { -fx-background-color: -cus-primary-hover; }
+.cus-dialog .button-bar .button:focused { -fx-border-color: -cus-accent; }
+.cus-dialog .date-picker { -fx-background-color: -cus-surface; }
+.cus-dialog .date-picker .arrow-button { -fx-background-color: -cus-alt; }
+.cus-dialog .date-picker .arrow-button .arrow { -fx-background-color: -cus-muted; }
+.cus-dialog .text-area { -fx-prompt-text-fill: -cus-muted; }
+.tournament-workspace { -fx-background-color: -cus-background; }
+.tournament-workspace .tournament-action { -fx-min-height: 38; -fx-padding: 9 16; }
+.tournament-workspace .tournament-name { -fx-font-size: 17px; -fx-font-weight: bold; }
+.tournament-workspace .tournament-value { -fx-font-size: 13px; }
+.tournament-workspace .tournament-message { -fx-text-fill: -cus-muted; -fx-padding: 3 0; }
+.tournament-workspace .tournament-detail-scroll, .tournament-workspace .tournament-detail-scroll > .viewport { -fx-background-color: -cus-surface; }
+
+.tournament-workspace .danger-action { -fx-text-fill: -cus-warning; }
+.cus-dialog .issued-code { -fx-font-size: 34px; -fx-font-weight: bold; -fx-text-fill: -cus-text; }
+.cus-dialog .tab-pane .tab-header-area .tab-header-background { -fx-background-color: -cus-surface; }
+.cus-dialog .tab-pane .tab { -fx-background-color: -cus-surface; -fx-border-color: transparent transparent -cus-border transparent; }
+.cus-dialog .tab-pane .tab:selected { -fx-border-color: transparent transparent -cus-accent transparent; -fx-border-width: 0 0 2 0; }
+.cus-dialog .tab-pane .tab .tab-label { -fx-text-fill: -cus-text; }
+.cus-dialog .tab-pane .tab-content-area { -fx-padding: 12 0 0 0; }
+.tournament-workspace .table-row-cell:empty, .cus-dialog .table-row-cell:empty { -fx-background-color: -cus-surface; }
+.tournament-workspace .tournament-detail-scroll { -fx-padding: 0; -fx-background-insets: 0; }
+
+/* Consistent controls on secretary pages and owned dialogs. */
+.access-page { -fx-background-color: -cus-background; }
+.access-page .tab-pane .tab-header-area .tab-header-background { -fx-background-color: -cus-background; }
+.access-page .tab-pane .tab { -fx-background-color: -cus-background; -fx-padding: 8 18; -fx-border-color: transparent transparent -cus-border transparent; -fx-border-width: 0 0 2 0; }
+.access-page .tab-pane .tab:selected { -fx-border-color: transparent transparent -cus-accent transparent; }
+.access-page .tab-pane .tab .tab-label { -fx-text-fill: -cus-text; -fx-font-size: 13px; }
+.access-page .tab-pane .tab:selected .tab-label { -fx-text-fill: -cus-accent; -fx-font-weight: bold; }
+.access-page .tab-pane .tab-content-area { -fx-padding: 16 0 0 0; }
+.access-page .table-view { -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-background-radius: 6; }
+.cus-dialog .text-field, .cus-dialog .combo-box-base, .cus-dialog .date-picker { -fx-min-height: 38; -fx-font-size: 13px; }
+.cus-dialog .button { -fx-font-size: 13px; -fx-min-height: 38; }
+.cus-dialog .check-box { -fx-font-size: 13px; -fx-text-fill: -cus-text; }
+.cus-dialog .issued-code { -fx-font-size: 32px; }
+
+/* Registry and application review share the secretary workspace styling. */
+.registry-page .registry-mapping, .registry-page .registry-mapping > .viewport,
+.cus-dialog .registry-mapping, .cus-dialog .registry-mapping > .viewport {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+.registry-page .text-field, .registry-page .combo-box-base { -fx-min-height: 34; -fx-font-size: 13px; }
+.registry-page .check-box { -fx-text-fill: -cus-text; }
+
+/* Busy indicator is a sibling of the disabled page, never disabled with it. */
+.startup .loading-overlay {
+    -fx-background-color: transparent;
+}
+.startup .loading-box {
+    -fx-background-color: -cus-surface;
+    -fx-border-color: -cus-border;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+}
+.startup .loading-box .progress-indicator {
+    -fx-progress-color: -cus-accent;
+}
+
+/* A single athlete is a workflow warning, not a scoring-corner color. */
+.registry-page .table-row-cell.single-category:filled .table-cell { -fx-text-fill: -cus-warning; }
+.registry-page .table-row-cell.single-category:filled:selected .table-cell { -fx-text-fill: -cus-text; }
+.registry-page .split-pane { -fx-background-color: -cus-background; -fx-padding: 0; }
+.registry-page .split-pane-divider { -fx-background-color: -cus-border; -fx-padding: 2; }
+
+/* Specialised tournament workspaces. Theme tokens from DESIGN.md. */
+.work-surface { -fx-background-color: -cus-surface; -fx-background-radius: 8; -fx-border-color: -cus-border; -fx-border-radius: 8; -fx-padding: 12; }
+.work-scroll { -fx-background-color: transparent; -fx-background: -cus-background; -fx-padding: 0; }
+.work-scroll > .viewport { -fx-background-color: transparent; }
+.work-list { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-background-radius: 6; -fx-padding: 0; }
+.work-list .list-cell { -fx-background-color: -cus-surface; -fx-border-color: transparent transparent -cus-border transparent; -fx-padding: 8 10; }
+.work-list .list-cell:filled:hover { -fx-background-color: -cus-hover; }
+.work-list .list-cell:filled:selected { -fx-background-color: -cus-selected; -fx-border-color: transparent transparent -cus-border -cus-accent; }
+.work-list .list-cell:empty { -fx-border-color: transparent; }
+.work-item-title { -fx-font-size: 13px; -fx-font-weight: normal; -fx-text-fill: -cus-text; }
+.work-count { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -cus-text; }
+.work-warning { -fx-text-fill: -cus-warning; -fx-font-weight: normal; }
+.work-rule { -fx-alignment: center-left; -fx-font-weight: normal; }
+.queue-tile { -fx-background-color: -cus-alt; -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-background-radius: 6; -fx-padding: 8; }
+.queue-tile:hover { -fx-background-color: -cus-hover; }
+.queue-tile.queue-selected { -fx-background-color: -cus-selected; -fx-border-color: -cus-accent; }
+.bracket-node { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-border-radius: 6; -fx-background-radius: 6; -fx-padding: 8; }
+.bracket-link { -fx-stroke: -cus-muted; -fx-stroke-width: 1.25; -fx-fill: transparent; }
+.corner-red { -fx-border-color: transparent transparent transparent -cus-red-corner; -fx-border-width: 0 0 0 3; -fx-padding: 0 4; }
+.corner-blue { -fx-border-color: transparent transparent transparent -cus-blue-corner; -fx-border-width: 0 0 0 3; -fx-padding: 0 4; }
+.work-matrix { -fx-padding: 6; -fx-background-color: -cus-alt; -fx-min-width: 38; -fx-alignment: center; }
+
+/* Compact split workspaces; width is owned by the split, not by cell text. */
+.workflow-split { -fx-padding: 0; }
+.workflow-split > .split-pane-divider { -fx-padding: 0 3; -fx-background-color: -cus-border; }
+.drop-target, .slot-selected { -fx-background-color: -cus-selected; -fx-background-radius: 3; -fx-border-color: -cus-accent; }
+.editable-corner { -fx-cursor: hand; }
+.editable-corner:hover { -fx-background-color: -cus-hover; }
+.bracket-node { -fx-padding: 5 7; }
+.bracket-club { -fx-font-size: 11px; -fx-text-fill: -cus-muted; }
+.bracket-mini, .graph-tools .button { -fx-padding: 2 7; -fx-min-height: 23; -fx-font-size: 12px; }
+.graph-tools { -fx-alignment: center-left; }
+.registry-page .button.bracket-mini { -fx-padding: 1 6; -fx-min-height: 22px; -fx-max-height: 22px; -fx-font-size: 12px; }
+.registry-page .graph-tools .button { -fx-padding: 2 7; -fx-min-height: 24px; -fx-max-height: 24px; }
+.registry-page .menu-button { -fx-background-radius: 6; -fx-border-radius: 6; }
+.mat-link { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0 2; -fx-min-height: 28; -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: -cus-text; -fx-cursor: hand; }
+.mat-link:hover { -fx-text-fill: -cus-accent; }

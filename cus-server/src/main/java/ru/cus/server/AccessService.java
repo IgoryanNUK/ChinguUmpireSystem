@@ -94,8 +94,15 @@ public class AccessService {
         return tournaments.withActive(id,write,(db,t)->{var p=principal(db,id,token).identity();UUID mat=resource;
             if(scope==Scope.BRACKET&&(p.role()==Role.ARBITER||write)){var ids=db.query("SELECT mat_id FROM brackets WHERE id=?",(r,i)->r.getObject(1,UUID.class),resource);mat=ids.isEmpty()?null:ids.getFirst();}
             authorize(p.role(),scope,p.matId(),mat);
-            if(write&&scope==Scope.BRACKET&&p.role()!=Role.ARBITER&&mat!=null){UUID target=mat;return tx(db,()->{claim(db,p,token,target,false);return op.apply(db,t);});}
+            if(write&&scope==Scope.BRACKET&&p.role()!=Role.ARBITER&&mat!=null){UUID target=mat;return tx(db,()->{Control claimed=claim(db,p,token,target,false);T result=op.apply(db,t);releaseIdleSeniorControl(db,target,claimed.sessionId());return result;});}
             return op.apply(db,t);});
+    }
+    /** Temporary senior control lasts while a bout is running; never release another session. */
+    static void releaseIdleSeniorControl(JdbcTemplate db,UUID mat,UUID session){
+        db.update("""
+            UPDATE mats SET controller_session_id=NULL WHERE id=? AND controller_session_id=?
+            AND NOT EXISTS (SELECT 1 FROM brackets b JOIN matches m ON m.bracket_id=b.id WHERE b.mat_id=? AND m.status='IN_PROGRESS')
+            """,mat,session,mat);
     }
     <T> T bracketList(String token,UUID id,UUID requestedMat,Boolean assigned,BiFunction<JdbcTemplate,UUID,T> op){
         return tournaments.withActive(id,false,(db,t)->{var p=principal(db,id,token).identity();UUID mat=requestedMat;

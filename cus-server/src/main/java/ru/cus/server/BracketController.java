@@ -32,8 +32,14 @@ public class BracketController {
     public View get(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id){return auth.run(token,tournamentId,false,AccessPolicy.Scope.BRACKET,id,(db,t)->service.get(db,t.ageReferenceDate(),id));}
     @PostMapping("/categories/{id}/draw") @ResponseStatus(HttpStatus.CREATED)
     public View draw(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody(required=false) DrawInput body){return run(token,tournamentId,true,(db,t)->service.draw(db,t.ageReferenceDate(),id,body));}
+    @PostMapping("/brackets/draw") @ResponseStatus(HttpStatus.CREATED)
+    public List<Header> drawBatch(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@RequestBody DrawBatchInput body){return run(token,tournamentId,true,(db,t)->service.drawBatch(db,t.ageReferenceDate(),body));}
     @PutMapping("/brackets/{id}/slots")
     public View slots(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody SlotsInput body){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,id,(db,t)->service.slots(db,t.ageReferenceDate(),id,body));}
+    @PostMapping("/brackets/{id}/swap")
+    public View swap(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody SwapInput body){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,id,(db,t)->service.swap(db,t.ageReferenceDate(),id,body));}
+    @PostMapping("/brackets/{id}/matches/{matchId}/corners")
+    public View corners(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@PathVariable UUID matchId){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,id,(db,t)->service.corners(db,t.ageReferenceDate(),id,matchId));}
     @PutMapping("/brackets/{id}/order")
     public View order(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID id,@RequestBody OrderInput body){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,id,(db,t)->service.order(db,t.ageReferenceDate(),id,body));}
     @PostMapping("/brackets/{id}/cancel")
@@ -42,3 +48,4 @@ public class BracketController {
     @ExceptionHandler(DataIntegrityViolationException.class) public ResponseEntity<Map<String,String>> integrity(DataIntegrityViolationException e) {return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message","Data violates a database constraint"));}
     @ExceptionHandler({HttpMessageNotReadableException.class,MethodArgumentTypeMismatchException.class}) public ResponseEntity<Map<String,String>> bad(Exception e) {return ResponseEntity.badRequest().body(Map.of("message","Invalid JSON, UUID or enum value"));}
 }
+

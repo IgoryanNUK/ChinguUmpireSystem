@@ -19,8 +19,10 @@ public class BracketService {
     BracketService(TotalService totals,RegistryService registry){this.totals=totals;this.registry=registry;}
     public enum Status { READY, IN_PROGRESS, COMPLETED, SUBMITTED, CANCELLED }
     public record DrawInput(Boolean thirdPlaceMatch) {}
+    public record DrawBatchInput(List<UUID> categoryIds,Boolean thirdPlaceMatch) {}
     public record Settings(Boolean thirdPlaceMatch) {}
     public record SlotsInput(List<UUID> entryIds) {}
+    public record SwapInput(UUID firstEntryId,UUID secondEntryId) {}
     public record OrderInput(List<Integer> matchNumbers) {}
     public record Header(UUID id,int number,UUID categoryId,UUID categoryRevisionId,Format format,boolean thirdPlaceMatch,Status status,OffsetDateTime createdAt,UUID disciplineId,String categoryName,boolean currentRevision,int ageMin,int ageMax,RegistryService.Sex sex,UUID matId,Integer queuePosition) {}
     public record Slot(UUID id,int position,UUID entryId,RegistryService.Athlete athlete) {}
@@ -76,6 +78,10 @@ public class BracketService {
         }
         return get(db,date,id);
     });}
+    public List<Header> drawBatch(JdbcTemplate db,LocalDate date,DrawBatchInput body){
+        if(body==null||body.categoryIds()==null||body.categoryIds().isEmpty()||body.categoryIds().size()>2000||body.categoryIds().stream().anyMatch(Objects::isNull)||new HashSet<>(body.categoryIds()).size()!=body.categoryIds().size())throw ApiException.bad("Provide distinct categories (1..2000)");
+        return tx(db,()->body.categoryIds().stream().map(id->draw(db,date,id,new DrawInput(body.thirdPlaceMatch())).bracket()).toList());
+    }
     List<RawSlot> rawSlots(JdbcTemplate db,UUID id){return db.query("SELECT id,position,entry_id FROM bracket_slots WHERE bracket_id=? ORDER BY position",(r,i)->new RawSlot(r.getObject(1,UUID.class),r.getInt(2),r.getObject(3,UUID.class)),id);}
     private static Source source(Integer slot,Integer match,String outcome){return new Source(slot,match,outcome==null?null:Outcome.valueOf(outcome));}
     List<RawMatch> rawMatches(JdbcTemplate db,UUID id){return db.query("""
@@ -103,6 +109,27 @@ public class BracketService {
         var resolved=resolve(next,pairs);for(var m:matches)db.update("UPDATE matches SET status=?::match_status WHERE id=?",resolved.get(m.pair().number()).status().name(),m.id());
         return get(db,date,id);
     });}
+    public View swap(JdbcTemplate db,LocalDate date,UUID id,SwapInput body){return tx(db,()->{
+        mutable(db,id,true);
+        if(body==null||body.firstEntryId()==null||body.secondEntryId()==null||body.firstEntryId().equals(body.secondEntryId()))throw ApiException.bad("Two distinct participants required");
+        var next=new ArrayList<>(rawSlots(db,id).stream().map(RawSlot::entryId).toList());
+        int a=next.indexOf(body.firstEntryId()),b=next.indexOf(body.secondEntryId());
+        if(a<0||b<0)throw ApiException.conflict("Participants changed; refresh bracket");
+        Collections.swap(next,a,b);return slots(db,date,id,new SlotsInput(next));
+    });}
+    public View corners(JdbcTemplate db,LocalDate date,UUID id,UUID matchId){return tx(db,()->{
+        mutable(db,id,true);
+        var m=rawMatches(db,id).stream().filter(x->x.id().equals(matchId)).findFirst().orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Match not found"));
+        if(m.status()==State.BYE)throw ApiException.conflict("No contest");
+        // Swap the two source expressions, not slot occupants: this affects only this bout.
+        db.update("""
+            UPDATE matches SET red_bracket_slot_id=blue_bracket_slot_id,blue_bracket_slot_id=red_bracket_slot_id,
+                red_source_match_id=blue_source_match_id,blue_source_match_id=red_source_match_id,
+                red_source_outcome=blue_source_outcome,blue_source_outcome=red_source_outcome
+            WHERE bracket_id=? AND id=?
+            """,id,matchId);
+        return get(db,date,id);
+    });}
     public View order(JdbcTemplate db,LocalDate date,UUID id,OrderInput body){return tx(db,()->{
         var h=header(db,id);if(h.status()==Status.READY)mutable(db,id,true);else if(h.status()!=Status.IN_PROGRESS)throw ApiException.conflict("Bracket is not editable");var matches=rawMatches(db,id);var numbers=body==null?null:body.matchNumbers();var required=matches.stream().map(m->m.pair().number()).toList();
         if(numbers==null||numbers.size()!=required.size()||!new HashSet<>(numbers).equals(new HashSet<>(required)))throw ApiException.bad("Provide every match number exactly once");
@@ -111,3 +138,4 @@ public class BracketService {
     });}
     public View cancel(JdbcTemplate db,LocalDate date,UUID id){return tx(db,()->{var h=header(db,id);if(h.status()==Status.CANCELLED)return get(db,date,id);mutable(db,id,false);db.update("UPDATE brackets SET status='CANCELLED',mat_id=NULL,queue_position=NULL WHERE id=?",id);db.update("UPDATE matches SET status='CANCELLED' WHERE bracket_id=?",id);MatService.compact(db,h.matId());return get(db,date,id);});}
 }
+

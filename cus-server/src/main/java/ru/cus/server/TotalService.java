@@ -26,6 +26,8 @@ public class TotalService {
     public record AssignmentInput(UUID categoryId,String overrideReason) {}
     public record MergeInput(List<UUID> sourceCategoryIds,RuleInput parameters,String overrideReason) {}
     public record ApprovalInput(String overrideReason) {}
+    public record RenameInput(String name) {}
+    public record BatchApprovalInput(List<UUID> categoryIds) {}
     public record Member(UUID entryId,Athlete athlete,EntryStatus entryStatus,BigDecimal effectiveWeight,UUID originalRuleId,String assignmentType,String overrideReason,List<String> warnings,String exclusion) {}
     public record CategoryView(Category category,List<Member> members,boolean single,boolean approved) {}
     public record Unassigned(UUID entryId,UUID disciplineId,Athlete athlete,UUID matchingRuleId,String reason,UUID originalRuleId) {}
@@ -127,10 +129,43 @@ public class TotalService {
     public Generation generate(JdbcTemplate db,LocalDate date,UUID disciplineId) {
         return generateFiltered(db,date,TotalFilter.forDiscipline(disciplineId));
     }
+    // A published rule set has new IDs. Reconcile never-touched automatic drafts only.
+    private static boolean sameWeight(BigDecimal a,BigDecimal b) {return a==null?b==null:b!=null&&a.compareTo(b)==0;}
+    private static boolean sameRule(RuleInput a,RuleInput b) {
+        return a.name().equals(b.name())&&a.sex()==b.sex()&&a.ageMin()==b.ageMin()&&a.ageMax()==b.ageMax()
+            &&a.rankMin()==b.rankMin()&&a.rankMax()==b.rankMax()&&sameWeight(a.weightMin(),b.weightMin())
+            &&sameWeight(a.weightMax(),b.weightMax())&&Objects.equals(a.boutRulesId(),b.boutRulesId());
+    }
+    private static boolean hasLiveBracket(JdbcTemplate db,UUID id) {
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM brackets WHERE category_id=? AND status <> 'CANCELLED')",Boolean.class,id));
+    }
+    private static void protectStarted(JdbcTemplate db,UUID id) {
+        if(id!=null&&Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM brackets WHERE category_id=? AND status IN ('IN_PROGRESS','COMPLETED','SUBMITTED'))",Boolean.class,id)))
+            throw ApiException.conflict("Category has started or finished bouts");
+    }
+    private void reconcile(JdbcTemplate db,LocalDate date,UUID disciplineId) {
+        var current=rules.rules(db,disciplineId,false);
+        var matching=matches(rules.preview(db,date,disciplineId));
+        var allLinks=links(db);
+        for(var c:categories(db,disciplineId,false)) {
+            if(!c.autoFill()||c.approvedRevisionId()!=null||hasLiveBracket(db,c.id()))continue;
+            var members=allLinks.values().stream().filter(l->c.id().equals(l.categoryId())).toList();
+            if(members.stream().anyMatch(l->!"AUTOMATIC".equals(l.type())))continue;
+            var equivalent=current.stream().filter(r->r.disciplineId().equals(c.disciplineId())&&sameRule(r.input(),c.parameters())).toList();
+            UUID rule=equivalent.size()==1?equivalent.getFirst().id():null;
+            for(var l:members) {
+                if(rule==null||!rule.equals(matching.get(l.entryId())))db.update("DELETE FROM category_members WHERE entry_id=?",l.entryId());
+
+            }
+            if(rule==null)archiveEmpty(db,c.id());
+            else if(!rule.equals(c.sourceRuleId()))db.update("UPDATE categories SET source_rule_id=?,updated_at=now() WHERE id=?",rule,c.id());
+        }
+    }
     public Generation generateFiltered(JdbcTemplate db,LocalDate date,TotalFilter filter) {
         UUID disciplineId=filter.disciplineId();
         if(disciplineId!=null) discipline(db,disciplineId,true);
         return tx(db,()->{
+            if(filter.ageMin()==null&&filter.ageMax()==null&&filter.sex()==null)reconcile(db,date,disciplineId);
             var preview=rules.preview(db,date,disciplineId);var persons=people(db,date);var links=links(db);var cs=new ArrayList<>(categories(db,disciplineId,false));
             int created=0,assigned=0;List<UUID> skipped=new ArrayList<>();
             for(var group:preview.categories()) {
@@ -154,7 +189,7 @@ public class TotalService {
     }
     public CategoryView edit(JdbcTemplate db,LocalDate date,UUID id,CategoryInput body) {
         if(body==null) throw ApiException.bad("Body required");return tx(db,()->{
-            var c=category(db,id,true);if(body.disciplineId()!=null && !c.disciplineId().equals(body.disciplineId())) throw ApiException.bad("Cannot change category discipline");
+            var c=category(db,id,true);protectStarted(db,id);if(body.disciplineId()!=null && !c.disciplineId().equals(body.disciplineId())) throw ApiException.bad("Cannot change category discipline");
             var r=validate(db,c.disciplineId(),body.parameters());String reason=TotalPolicy.reason(body.overrideReason());var persons=people(db,date);var links=links(db);
             for(Link l:links.values()) if(id.equals(l.categoryId())) { Person p=person(persons,l.entryId());var w=TotalPolicy.warnings(r,p.athlete(),sparring(p.discipline()));TotalPolicy.confirm(w,reason);if(!w.isEmpty()) link(db,p,id,l.originalRuleId(),"MANUAL",reason); }
             update(db,id,r);return get(db,date,id);
@@ -163,6 +198,7 @@ public class TotalService {
     public Total assign(JdbcTemplate db,LocalDate date,UUID entryId,AssignmentInput body) {
         if(body==null) throw ApiException.bad("Body required");return tx(db,()->{
             var persons=people(db,date);Person p=person(persons,entryId);Link old=links(db).get(entryId);String reason=TotalPolicy.reason(body.overrideReason());UUID target=body.categoryId();
+            protectStarted(db,target);if(old!=null)protectStarted(db,old.categoryId());
             if(target!=null) {var c=category(db,target,true);if(!c.disciplineId().equals(p.entry().disciplineId())) throw ApiException.bad("Category and entry disciplines differ");requireEligible(p);discipline(db,c.disciplineId(),true);TotalPolicy.confirm(warnings(c,p),reason);}
             if(old!=null && Objects.equals(old.categoryId(),target) && Objects.equals(old.reason(),reason)) return total(db,date,p.entry().disciplineId(),false);
             UUID original=old==null?matches(rules.preview(db,date,p.entry().disciplineId())).get(entryId):old.originalRuleId();
@@ -172,9 +208,9 @@ public class TotalService {
     public CategoryView merge(JdbcTemplate db,LocalDate date,UUID targetId,MergeInput body) {
         if(body==null || body.sourceCategoryIds()==null || body.sourceCategoryIds().isEmpty() || body.sourceCategoryIds().size()>2000) throw ApiException.bad("sourceCategoryIds required (1..2000)");
         return tx(db,()->{
-            var target=category(db,targetId,true);Set<UUID> ids=new HashSet<>(body.sourceCategoryIds());
+            var target=category(db,targetId,true);protectStarted(db,targetId);Set<UUID> ids=new HashSet<>(body.sourceCategoryIds());
             if(ids.contains(null) || ids.contains(targetId) || ids.size()!=body.sourceCategoryIds().size()) throw ApiException.bad("Invalid source categories");
-            for(UUID id:ids) if(!category(db,id,true).disciplineId().equals(target.disciplineId())) throw ApiException.bad("Cannot merge different disciplines");
+            for(UUID id:ids) {protectStarted(db,id);if(!category(db,id,true).disciplineId().equals(target.disciplineId())) throw ApiException.bad("Cannot merge different disciplines");}
             RuleInput r=validate(db,target.disciplineId(),body.parameters()==null?target.parameters():body.parameters());String reason=TotalPolicy.reason(body.overrideReason());var persons=people(db,date);var links=links(db);
             for(Link l:links.values()) if(targetId.equals(l.categoryId()) || ids.contains(l.categoryId())) {
                 Person p=person(persons,l.entryId());requireEligible(p);var w=TotalPolicy.warnings(r,p.athlete(),sparring(p.discipline()));TotalPolicy.confirm(w,reason);
@@ -191,7 +227,22 @@ public class TotalService {
         if(db.query(LINK+" WHERE category_id=?",LINK_ROW,id).size()>0) throw ApiException.conflict("Only an empty category can be archived");
         db.update("UPDATE categories SET archived=true,auto_fill=false,approved_revision_id=NULL,updated_at=now() WHERE id=?",id);
     }
-    public void archive(JdbcTemplate db,UUID id) {tx(db,()->{category(db,id,true);archiveEmpty(db,id);return null;});}
+    public void archive(JdbcTemplate db,UUID id) {tx(db,()->{category(db,id,true);protectStarted(db,id);archiveEmpty(db,id);return null;});}
+    public CategoryView rename(JdbcTemplate db,LocalDate date,UUID id,RenameInput body) {
+        return tx(db,()->{var c=category(db,id,true);protectStarted(db,id);
+            if(body==null||body.name()==null||body.name().isBlank()||body.name().length()>300||body.name().indexOf(0)>=0)throw ApiException.bad("Invalid category name");
+            String name=body.name().strip();if(!name.equals(c.parameters().name()))
+                db.update("UPDATE categories SET name=?,auto_fill=false,approved_revision_id=NULL,updated_at=now() WHERE id=?",name,id);
+            return get(db,date,id);
+        });
+    }
+    public Total remove(JdbcTemplate db,LocalDate date,UUID id) {
+        return tx(db,()->{var c=category(db,id,true);protectStarted(db,id);
+            // Preserve entries and original rule history. A manual unassignment is never auto-filled.
+            db.update("UPDATE category_members SET category_id=NULL,assignment_type='MANUAL',override_reason=NULL,assigned_at=now() WHERE category_id=?",id);
+            archiveEmpty(db,id);return total(db,date,c.disciplineId(),false);
+        });
+    }
     public Revision approve(JdbcTemplate db,LocalDate date,UUID id,ApprovalInput body) {
         return tx(db,()->{
             var c=category(db,id,true);discipline(db,c.disciplineId(),true);if(c.approvedRevisionId()!=null) return revision(db,id,c.approvedRevisionId());
@@ -211,6 +262,10 @@ public class TotalService {
             db.update("UPDATE categories SET approved_revision_id=?,auto_fill=false,updated_at=now() WHERE id=?",rid,id);return revision(db,id,rid);
         });
     }
+    public List<Revision> approveBatch(JdbcTemplate db,LocalDate date,BatchApprovalInput body){
+        if(body==null||body.categoryIds()==null||body.categoryIds().isEmpty()||body.categoryIds().size()>2000||body.categoryIds().stream().anyMatch(Objects::isNull)||new HashSet<>(body.categoryIds()).size()!=body.categoryIds().size())throw ApiException.bad("Provide distinct categories (1..2000)");
+        return tx(db,()->body.categoryIds().stream().map(id->approve(db,date,id,new ApprovalInput(null))).toList());
+    }
     private JsonNode parse(String text) {try{return json.readTree(text);}catch(java.io.IOException e){throw new IllegalStateException("Invalid revision JSON",e);}}
     public List<Revision> revisions(JdbcTemplate db,UUID id) {
         category(db,id,false);
@@ -218,3 +273,4 @@ public class TotalService {
     }
     public Revision revision(JdbcTemplate db,UUID id,UUID revisionId) {return revisions(db,id).stream().filter(r->r.id().equals(revisionId)).findFirst().orElseThrow(()->new ApiException(HttpStatus.NOT_FOUND,"Revision not found"));}
 }
+

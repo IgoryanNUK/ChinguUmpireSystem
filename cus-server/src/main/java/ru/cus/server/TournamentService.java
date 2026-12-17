@@ -43,11 +43,45 @@ public class TournamentService {
         }
     }
     public synchronized List<Tournament> list() {
-        return db.system().query("SELECT " + COLUMNS + " FROM tournaments ORDER BY created_at DESC", ROW);
+        return db.system().query("SELECT " + COLUMNS + " FROM tournaments WHERE deleted_at IS NULL ORDER BY created_at DESC", ROW);
     }
     public synchronized Tournament get(UUID id) {
-        return db.system().query("SELECT " + COLUMNS + " FROM tournaments WHERE id=?", ROW, id).stream().findFirst()
+        return db.system().query("SELECT " + COLUMNS + " FROM tournaments WHERE id=? AND deleted_at IS NULL", ROW, id).stream().findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Tournament not found"));
+    }
+    /** Reversible removal: the registry's hidden rows still own their databases. */
+    public synchronized List<Tournament> trash() {
+        return db.system().query("SELECT " + COLUMNS + " FROM tournaments WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC", ROW);
+    }
+    public synchronized void delete(UUID id) {
+        if (Objects.equals(id, activeId)) throw ApiException.conflict("Close active tournament before deleting");
+        Tournament t = get(id);
+        if ("CREATING".equals(t.databaseState())) throw ApiException.conflict("Tournament creation is in progress");
+        if (db.system().update("UPDATE tournaments SET deleted_at=now() WHERE id=? AND deleted_at IS NULL", id)!=1)
+            throw new ApiException(HttpStatus.NOT_FOUND,"Tournament not found");
+    }
+    public synchronized Tournament restoreDeleted(UUID id) {
+        if (db.system().update("UPDATE tournaments SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL", id)!=1)
+            throw new ApiException(HttpStatus.NOT_FOUND,"Deleted tournament not found");
+        return get(id);
+    }
+    public record UpdateRequest(String name, LocalDate startDate, LocalDate endDate, LocalDate ageReferenceDate,
+                                String location, String description) {}
+    public synchronized Tournament updateMetadata(UUID id, UpdateRequest request) {
+        if (request==null || request.name()==null || request.name().isBlank() || request.name().length()>300
+                || request.startDate()==null || request.endDate()==null || request.ageReferenceDate()==null
+                || request.endDate().isBefore(request.startDate())
+                || (request.location()!=null && request.location().length()>500)
+                || (request.description()!=null && request.description().length()>10000))
+            throw ApiException.bad("Invalid tournament metadata");
+        return withActive(id,true,(jdbc,t)->{
+            if (!t.ageReferenceDate().equals(request.ageReferenceDate())
+                    && Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM athletes)",Boolean.class)))
+                throw ApiException.conflict("Age reference date cannot change after athletes have been registered");
+            db.system().update("UPDATE tournaments SET name=?,start_date=?,end_date=?,age_reference_date=?,location=?,description=? WHERE id=? AND deleted_at IS NULL",
+                    request.name().strip(),request.startDate(),request.endDate(),request.ageReferenceDate(),request.location(),request.description(),id);
+            return get(id);
+        });
     }
     public synchronized Tournament active() { return activeId == null ? null : get(activeId); }
     public synchronized Tournament create(CreateRequest request) {
@@ -157,3 +191,4 @@ public class TournamentService {
     }
     @PreDestroy synchronized void shutdown() { if (activePool != null) activePool.close(); }
 }
+
