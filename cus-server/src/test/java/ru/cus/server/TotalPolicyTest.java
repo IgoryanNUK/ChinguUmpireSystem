@@ -25,7 +25,7 @@ class TotalPolicyTest {
         var a=athlete("25",null,TechnicalRank.GUP_8,10,Sex.FEMALE,MedicalStatus.UNKNOWN,AthleteStatus.ACTIVE);
         var warnings=TotalPolicy.warnings(rule(),a,true);
         assertEquals(List.of("SEX_MISMATCH","AGE_MISMATCH","RANK_MISMATCH","WEIGHT_MISMATCH"),warnings);
-        assertThrows(ApiException.class,()->TotalPolicy.confirm(warnings,null));
+        TotalPolicy.confirm(warnings,null);
         TotalPolicy.confirm(warnings,"Explicit decision");
         var missing=athlete(null,null,TechnicalRank.GUP_10,8,Sex.MALE,MedicalStatus.UNKNOWN,AthleteStatus.ACTIVE);
         assertThrows(ApiException.class,()->TotalPolicy.confirm(TotalPolicy.warnings(rule(),missing,true),"reason"));

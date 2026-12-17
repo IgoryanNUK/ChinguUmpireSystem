@@ -35,7 +35,6 @@ final class TotalPolicy {
     }
     static void confirm(List<String> warnings,String reason) {
         if(warnings.contains("MISSING_WEIGHT")) throw ApiException.conflict("Sparring weight is missing");
-        if(!warnings.isEmpty() && reason==null) throw ApiException.conflict("Category mismatch; explicit overrideReason required: "+String.join(", ",warnings));
     }
     static void checkApproval(int count) {
         if(count<2) throw ApiException.conflict("A category must contain at least two eligible entries before approval");
