@@ -21,10 +21,14 @@ public final class LocalServerManager {
     private final ServerHealthClient health;
     private final HttpClient http = HttpClient.newBuilder().proxy(ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(2)).build();
     public LocalServerManager(ServerHealthClient health) { this.health = health; }
-    public record Config(int port, boolean lan, String dbHost, int dbPort, String dbUser, String dbPassword, String initialPassword) {
+    public record Config(int port, boolean lan, String dbHost, int dbPort, String dbUser, String dbPassword, String initialPassword, boolean bundled) {
+        public Config(int port, boolean lan, String dbHost, int dbPort, String dbUser, String dbPassword, String initialPassword) {
+            this(port, lan, dbHost, dbPort, dbUser, dbPassword, initialPassword, false);
+        }
         public Config {
             if (port < 1 || port > 65535 || dbPort < 1 || dbPort > 65535) throw new IllegalArgumentException("Некорректный порт.");
-            if (dbHost == null || !dbHost.matches("[A-Za-z0-9.:-]+") || dbUser == null || dbUser.isBlank() || dbPassword == null || dbPassword.isBlank()) throw new IllegalArgumentException("Заполните параметры PostgreSQL.");
+            if (bundled && port == BundledPostgres.PORT) throw new IllegalArgumentException("Порт " + BundledPostgres.PORT + " занят встроенной БД. Выберите другой порт API.");
+            if (!bundled && (dbHost == null || !dbHost.matches("[A-Za-z0-9.:-]+") || dbUser == null || dbUser.isBlank() || dbPassword == null || dbPassword.isBlank())) throw new IllegalArgumentException("Заполните параметры PostgreSQL.");
             if (initialPassword == null || (!initialPassword.isEmpty() && (initialPassword.isBlank() || initialPassword.length() < 12 || initialPassword.length() > 1024))) throw new IllegalArgumentException("Первичный пароль — от 12 до 1024 символов.");
         }
         @Override public String toString() { return "LocalServerConfig[port="+port+", lan="+lan+"]"; }
@@ -34,7 +38,7 @@ public final class LocalServerManager {
         private final long pid; private final Instant started; private final int port;
         private StopUnconfirmed(Managed m,String message){super(message);pid=m.pid;started=m.started;port=m.port;}
     }
-    private record Managed(long pid, Instant started, int port, String token) {
+    private record Managed(long pid, Instant started, int port, String token, boolean bundled) {
         Optional<ProcessHandle> process() { return ProcessHandle.of(pid).filter(ProcessHandle::isAlive).filter(p -> p.info().startInstant().map(started::equals).orElse(false)); }
     }
     public CompletableFuture<Status> status() { return CompletableFuture.supplyAsync(() -> {
@@ -61,11 +65,16 @@ public final class LocalServerManager {
                 if(!process.destroyForcibly()&&process.isAlive())throw new IOException("Windows не разрешила завершить процесс.");
                 try{process.onExit().get(15,TimeUnit.SECONDS);}catch(TimeoutException e){throw new IOException("Процесс ещё не завершён. Обновите состояние.");}
             }
-            Files.deleteIfExists(stateFile);return statusAt(null,m.port);
+            Files.deleteIfExists(stateFile); stopBundled(m); return statusAt(null,m.port);
         });}catch(Exception e){throw new CompletionException(e);}
     });}
     public CompletableFuture<Status> restart(Config config) { return CompletableFuture.supplyAsync(() -> {
-        try { return locked(() -> { stopLocked(); return startLocked(config); }); }
+        try { return locked(() -> {
+            var current=read();
+            if(current!=null && current.bundled!=config.bundled)
+                throw new IOException("Для смены базы данных сначала остановите сервер, затем запустите его заново.");
+            stopLocked(); return startLocked(config);
+        }); }
         catch (Exception ex) { throw new CompletionException(ex); }
     }); }
     public int defaultPort() {
@@ -73,6 +82,26 @@ public final class LocalServerManager {
         catch (IllegalArgumentException ex) { return 8080; }
     }
     public Path logPath() { return log; }
+    public boolean hasBundledDatabase() { return BundledPostgres.installed() != null; }
+    public boolean bundledDatabaseInitialized() { var pg = BundledPostgres.installed(); return pg != null && pg.initialized(); }
+    public Path bundledLogPath() { var pg = BundledPostgres.installed(); return pg == null ? null : pg.log(); }
+    private void stopBundled(Managed m) throws IOException, InterruptedException {
+        if (!m.bundled) return;
+        var pg = BundledPostgres.installed();
+        if (pg == null) throw new IOException("Не найдены компоненты встроенного PostgreSQL.");
+        pg.stop();
+    }
+    /** Installation guard: no PID is terminated, only a private database is stopped when API is already down. */
+    void prepareForMaintenance() throws Exception {
+        locked(() -> {
+            Managed m = read();
+            if (m == null && Files.exists(stateFile)) throw new IOException("Не удалось проверить сохранённые данные процесса.");
+            if (m != null && m.process().isPresent()) throw new IOException("Остановите сервер через приложение.");
+            var pg = BundledPostgres.installed();
+            if (pg != null) pg.stop();
+            return null;
+        });
+    }
     public static List<String> lanAddresses(int port) {
         List<String> result = new ArrayList<>();
         try { for (NetworkInterface nic : Collections.list(NetworkInterface.getNetworkInterfaces())) {
@@ -95,16 +124,24 @@ public final class LocalServerManager {
         String executable = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
         ProcessBuilder builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", executable).toString(), "-jar", jar.toString(), "--cus.local-control.enabled=true", "--server.shutdown=graceful", "--spring.lifecycle.timeout-per-shutdown-phase=20s");
         var env = builder.environment();
+        BundledPostgres pg = c.bundled ? BundledPostgres.installed() : null;
+        if (c.bundled && pg == null) throw new IOException("Встроенный PostgreSQL не установлен.");
+        String dbPassword = pg != null ? pg.ensureStarted() : c.dbPassword;
         env.put("CUS_BIND_ADDRESS", c.lan ? "0.0.0.0" : "127.0.0.1");
-        env.put("CUS_PORT", Integer.toString(c.port)); env.put("CUS_DB_HOST", c.dbHost); env.put("CUS_DB_PORT", Integer.toString(c.dbPort));
-        env.put("CUS_DB_USER", c.dbUser); env.put("CUS_DB_PASSWORD", c.dbPassword); env.put("CUS_ADMIN_PASSWORD", c.initialPassword);
+        env.put("CUS_PORT", Integer.toString(c.port)); env.put("CUS_DB_HOST", pg != null ? "127.0.0.1" : c.dbHost); env.put("CUS_DB_PORT", Integer.toString(pg != null ? BundledPostgres.PORT : c.dbPort));
+        env.put("CUS_DB_USER", pg != null ? BundledPostgres.USER : c.dbUser); env.put("CUS_DB_PASSWORD", dbPassword); env.put("CUS_ADMIN_PASSWORD", c.initialPassword);
+        if (pg != null) env.put("CUS_DB_SSL_MODE", "disable");
         env.put("CUS_LOCAL_CONTROL_TOKEN", token);
         // Do not put credentials in the command line, preferences or logs. Inherited environment is a dev mechanism.
         builder.directory(directory.toFile()).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
-        Process p = builder.start();
+        Process p;
+        try { p = builder.start(); } catch (IOException e) {
+            if (pg != null) try { pg.stop(); } catch (Exception stop) { e.addSuppressed(stop); }
+            throw e;
+        }
         Instant started = p.info().startInstant().orElse(null);
         if (started == null) { p.destroy(); throw new IOException("Не удалось определить время запуска процесса."); }
-        Managed managed = new Managed(p.pid(), started, c.port, token);
+        Managed managed = new Managed(p.pid(), started, c.port, token, c.bundled);
         try { write(managed); } catch (IOException ex) { p.destroy(); throw new IOException("Не удалось сохранить данные управления сервером.", ex); }
         long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(45);
         while (p.isAlive() && System.nanoTime() < deadline) {
@@ -112,7 +149,11 @@ public final class LocalServerManager {
             if (status.available && p.isAlive()) return status;
             Thread.sleep(350);
         }
-        if (!p.isAlive()) { Files.deleteIfExists(stateFile); throw new IOException("Сервер завершился. Проверьте журнал и параметры PostgreSQL."); }
+        if (!p.isAlive()) {
+            Files.deleteIfExists(stateFile);
+            stopBundled(managed);
+            throw new IOException("Сервер завершился. Проверьте журнал и параметры PostgreSQL.");
+        }
         return new Status(false, true, true, c.port, "Сервер ещё запускается. Обновите состояние или проверьте журнал.");
     }
     private Status stopLocked() throws Exception {
@@ -128,6 +169,7 @@ public final class LocalServerManager {
         try { process.onExit().get(35, TimeUnit.SECONDS); }
         catch (TimeoutException ex) { throw new StopUnconfirmed(m,"Сервер не завершил работу после запроса остановки."); }
         Files.deleteIfExists(stateFile);
+        stopBundled(m);
         return statusAt(null, m.port);
     }
     private Path findJar() throws IOException {
@@ -144,11 +186,11 @@ public final class LocalServerManager {
             Properties props = new Properties(); props.load(in);
             String token=props.getProperty("token"); if (token==null || !token.matches("[a-f0-9]{64}")) return null;
             int port = Integer.parseInt(props.getProperty("port")); new ServerAddress("127.0.0.1", port);
-            return new Managed(Long.parseLong(props.getProperty("pid")), Instant.parse(props.getProperty("started")), port, token);
+            return new Managed(Long.parseLong(props.getProperty("pid")), Instant.parse(props.getProperty("started")), port, token, Boolean.parseBoolean(props.getProperty("bundled", "false")));
         } catch (Exception ex) { return null; }
     }
     private void write(Managed m) throws IOException {
-        Properties props = new Properties(); props.setProperty("pid", Long.toString(m.pid)); props.setProperty("started", m.started.toString()); props.setProperty("port", Integer.toString(m.port)); props.setProperty("token", m.token);
+        Properties props = new Properties(); props.setProperty("pid", Long.toString(m.pid)); props.setProperty("started", m.started.toString()); props.setProperty("port", Integer.toString(m.port)); props.setProperty("token", m.token); props.setProperty("bundled", Boolean.toString(m.bundled));
         Path temp=Files.createTempFile(directory, "managed-", ".tmp");
         try { restrict(temp, false); try (OutputStream out=Files.newOutputStream(temp)) { props.store(out, "Local process management — do not share"); }
             try { Files.move(temp,stateFile,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }

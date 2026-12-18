@@ -499,24 +499,49 @@ public final class StartupController {
         PasswordField dbPassword=new PasswordField(); dbPassword.setText(System.getenv().getOrDefault("CUS_DB_PASSWORD",""));
         PasswordField initial=new PasswordField(); initial.setPromptText("Только для новой системной БД");
         initial.setText(System.getenv().getOrDefault("CUS_ADMIN_PASSWORD",""));
+        CheckBox bundled = new CheckBox("Использовать встроенную PostgreSQL");
+        boolean bundledAvailable = local.hasBundledDatabase();
+        bundled.setSelected(bundledAvailable && settings.bundledDatabase());
+        bundled.setVisible(bundledAvailable); bundled.setManaged(bundledAvailable);
         GridPane grid=new GridPane(); grid.setHgap(12); grid.setVgap(10); grid.setPadding(new Insets(6));
         String[] names={"Порт API","Хост PostgreSQL","Порт PostgreSQL","Пользователь БД","Пароль БД","Первичный пароль секретаря"};
         TextField[] fields={apiPort,dbHost,dbPort,dbUser,dbPassword,initial};
-        for (int i=0;i<fields.length;i++) { Label name=new Label(names[i]); name.setLabelFor(fields[i]); grid.addRow(i,name,fields[i]); GridPane.setHgrow(fields[i],Priority.ALWAYS); }
+        Label[] fieldLabels=new Label[fields.length];
+        for (int i=0;i<fields.length;i++) { Label name=new Label(names[i]); fieldLabels[i]=name; name.setLabelFor(fields[i]); grid.addRow(i,name,fields[i]); GridPane.setHgrow(fields[i],Priority.ALWAYS); }
         grid.add(lan,0,fields.length,2,1);
-        Label hint=label("LAN: только доверенная сеть, без TLS. PostgreSQL должен быть запущен заранее. Пароли не сохраняются.", "muted"); hint.setWrapText(true); hint.setMaxWidth(420);
+        Label hint=label("", "muted"); hint.setWrapText(true); hint.setMaxWidth(420);
+        Runnable updateDatabase = () -> {
+            for (int i=1;i<=4;i++) {
+                fields[i].setDisable(bundled.isSelected());
+                fields[i].setManaged(!bundled.isSelected()); fields[i].setVisible(!bundled.isSelected());
+                fieldLabels[i].setManaged(!bundled.isSelected()); fieldLabels[i].setVisible(!bundled.isSelected());
+            }
+            hint.setText(bundled.isSelected()
+                    ? "Встроенная БД запускается автоматически. При первом запуске задайте пароль секретаря. LAN — только доверенная сеть, без TLS."
+                    : "Внешний PostgreSQL должен быть запущен заранее. Пароли не сохраняются. LAN — только доверенная сеть, без TLS.");
+        };
+        bundled.selectedProperty().addListener((o,old,value)->updateDatabase.run());
+        updateDatabase.run();
         Label error=label("", "startup-error"); error.setWrapText(true); error.setMaxWidth(420);
-        VBox content=StyledDialogs.content(restart?"Перезапуск сервера":"Запуск сервера",grid,hint,error); dialog.getDialogPane().setContent(content); dialog.getDialogPane().setPrefWidth(560);
+        VBox content=StyledDialogs.content(restart?"Перезапуск сервера":"Запуск сервера",bundled,grid,hint,error); dialog.getDialogPane().setContent(content); dialog.getDialogPane().setPrefWidth(560);
         LocalServerManager.Config[] config={null};
         dialog.getDialogPane().lookupButton(ok).addEventFilter(javafx.event.ActionEvent.ACTION,e -> {
             try {
-                config[0]=new LocalServerManager.Config(Integer.parseInt(apiPort.getText().strip()),lan.isSelected(),dbHost.getText().strip(),Integer.parseInt(dbPort.getText().strip()),dbUser.getText().strip(),dbPassword.getText(),initial.getText());
+                if (bundled.isSelected() && !local.bundledDatabaseInitialized() && initial.getText().isBlank())
+                    throw new IllegalArgumentException("При первом запуске задайте пароль секретаря (не менее 12 символов).");
+                config[0]=new LocalServerManager.Config(Integer.parseInt(apiPort.getText().strip()),lan.isSelected(),dbHost.getText().strip(),bundled.isSelected()?55432:Integer.parseInt(dbPort.getText().strip()),dbUser.getText().strip(),dbPassword.getText(),initial.getText(),bundled.isSelected());
             } catch (IllegalArgumentException ex) { error.setText(ex instanceof NumberFormatException?"Укажите корректные номера портов.":ex.getMessage()); e.consume(); }
         });
         dialog.setResultConverter(button -> button==ok?config[0]:null);
         Optional<LocalServerManager.Config> result=dialog.showAndWait();
         dbPassword.clear(); initial.clear();
-        result.ifPresent(c -> processOperation(() -> restart?local.restart(c):local.start(c)));
+        result.ifPresent(c -> {
+            if (bundledAvailable) {
+                try { settings.saveBundledDatabase(c.bundled()); }
+                catch (BackingStoreException | SecurityException ex) { inform("Не удалось сохранить выбор базы данных."); }
+            }
+            processOperation(() -> restart?local.restart(c):local.start(c));
+        });
     }
 
     private void processOperation(java.util.function.Supplier<CompletableFuture<LocalServerManager.Status>> action) {
@@ -537,10 +562,24 @@ public final class StartupController {
     private void showLogs() {
         long current=revision;
         CompletableFuture.supplyAsync(() -> {
-            if (!Files.isRegularFile(local.logPath())) return "Журнал ещё не создан.";
+            if (!Files.isRegularFile(local.logPath())) {
+                var pgLog=local.bundledLogPath();
+                if (pgLog == null || !Files.isRegularFile(pgLog)) return "Журнал ещё не создан.";
+                try (RandomAccessFile file=new RandomAccessFile(pgLog.toFile(),"r")) {
+                    int size=(int)Math.min(file.length(),32768); byte[] data=new byte[size]; file.seek(file.length()-size); file.readFully(data);
+                    return "=== PostgreSQL ===\n"+new String(data,StandardCharsets.UTF_8);
+                } catch (java.io.IOException ex) { return "Не удалось прочитать журнал PostgreSQL."; }
+            }
             try (RandomAccessFile file=new RandomAccessFile(local.logPath().toFile(),"r")) {
                 int size=(int)Math.min(file.length(),65536); byte[] data=new byte[size]; file.seek(file.length()-size); file.readFully(data);
-                return new String(data,StandardCharsets.UTF_8);
+                String apiLog = new String(data,StandardCharsets.UTF_8);
+                var pgLog = local.bundledLogPath();
+                if (pgLog == null || !Files.isRegularFile(pgLog)) return apiLog;
+                try (RandomAccessFile pgFile = new RandomAccessFile(pgLog.toFile(),"r")) {
+                    int pgSize = (int)Math.min(pgFile.length(), 32768);
+                    byte[] pgData = new byte[pgSize]; pgFile.seek(pgFile.length()-pgSize); pgFile.readFully(pgData);
+                    return "=== CUS Server ===\n" + apiLog + "\n=== PostgreSQL ===\n" + new String(pgData, StandardCharsets.UTF_8);
+                }
             } catch (java.io.IOException ex) { return "Не удалось прочитать журнал."; }
         }).thenAccept(text -> Platform.runLater(() -> {
             if (current!=revision) return;

@@ -27,12 +27,20 @@ public final class LocalServerManagerSelfTest {
         try {
             var running=manager.start(config).get(60,TimeUnit.SECONDS);
             if(!running.available()||!running.managed()||!running.processAlive()) throw new AssertionError("Not running");
+            try { manager.prepareForMaintenance(); throw new AssertionError("Maintenance accepted a running server"); }
+            catch(IOException expected) { }
             var reopened=new LocalServerManager(new ServerHealthClient());
             if(!reopened.status().get(8,TimeUnit.SECONDS).managed()) throw new AssertionError("Not recovered");
             var restarted=reopened.restart(config).get(100,TimeUnit.SECONDS);
             if(!restarted.available()||!restarted.managed()) throw new AssertionError("Restart failed");
             var stopped=manager.stop().get(45,TimeUnit.SECONDS);
             if(stopped.available()||stopped.managed()) throw new AssertionError("Stop failed");
+            manager.prepareForMaintenance();
+            new LocalServerManager.Config(port,false,"",55432,"","","",true);
+            try {
+                new LocalServerManager.Config(port,false,"",5432,"","","");
+                throw new AssertionError("External database accepted missing credentials");
+            } catch(IllegalArgumentException expected) { }
             try { manager.stop().join(); throw new AssertionError("Stopped unmanaged process"); }
             catch(java.util.concurrent.CompletionException expected) { }
             var lostReplyConfig=new LocalServerManager.Config(port,false,"127.0.0.1",5432,"lost-reply","test-only", "");

@@ -52,6 +52,11 @@ public final class ClientSettings {
 
     public boolean dark() { return dark; }
     public boolean discovery() { return discovery; }
+    public boolean bundledDatabase() { return preferences.getBoolean("server.local.bundledDatabase", true); }
+    public void saveBundledDatabase(boolean value) throws BackingStoreException {
+        preferences.putBoolean("server.local.bundledDatabase", value);
+        preferences.flush();
+    }
 
     public void saveConnection(ServerAddress address, boolean autoDiscovery) throws BackingStoreException {
         preferences.put("server.host", address.host());
