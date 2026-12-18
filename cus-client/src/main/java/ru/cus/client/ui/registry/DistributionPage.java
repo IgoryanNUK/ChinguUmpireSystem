@@ -81,12 +81,12 @@ public final class DistributionPage extends CategoryPage {
             ContextMenu menu=new ContextMenu();MenuItem open=new MenuItem("Открыть пульку");open.setOnAction(e->openBracket.accept(id(b)));menu.getItems().add(open);
             Menu move=new Menu("Перенести на");for(JsonNode target:mats)if(target.path("enabled").asBoolean()&&!t(target,"id").equals(t(b,"matId"))){MenuItem item=new MenuItem(t(target,"name"));item.setOnAction(e->assign(b,target));move.getItems().add(item);}
             move.setDisable(!canAssign(b)||move.getItems().isEmpty());menu.getItems().add(move);
-            if(!t(b,"matId").isBlank()){MenuItem recall=new MenuItem("Вернуть без доянга");recall.setOnAction(e->recall(b));recall.setDisable(!canAssign(b));MenuItem up=new MenuItem("Выше в очереди"),down=new MenuItem("Ниже в очереди");up.setOnAction(e->reorder(b,-1));down.setOnAction(e->reorder(b,1));up.setDisable(queue.indexOf(b)==0);down.setDisable(queue.indexOf(b)==queue.size()-1);menu.getItems().addAll(up,down,recall);}
+            if(!t(b,"matId").isBlank()){MenuItem recall=new MenuItem("Отозвать с доянга");recall.setOnAction(e->recall(b));recall.setDisable(!canRecall(b));MenuItem up=new MenuItem("Выше в очереди"),down=new MenuItem("Ниже в очереди");up.setOnAction(e->reorder(b,-1));down.setOnAction(e->reorder(b,1));up.setDisable(queue.indexOf(b)==0);down.setDisable(queue.indexOf(b)==queue.size()-1);menu.getItems().addAll(up,down,recall);}
             tile.setOnContextMenuRequested(e->{if(fresh&&!busy){select(b,tile);menu.show(tile,e.getScreenX(),e.getScreenY());e.consume();}});
             // An always-visible small menu beside each tile is the keyboard/click alternative to drag.
             Button more=button("⋯",false,()->{if(fresh&&!busy){select(b,tile);menu.show(tile,javafx.geometry.Side.BOTTOM,0,0);}});more.getStyleClass().add("bracket-mini");more.setTooltip(new Tooltip("Действия с пулькой"));
             var first=tile.getChildren().removeFirst();if(first instanceof Label l){l.setMinWidth(0);HBox.setHgrow(l,Priority.ALWAYS);}tile.getChildren().addFirst(row(first,more));
-            tile.setOnDragDetected(e->{if(!canAssign(b)||!fresh||busy)return;dragging=true;Dragboard db=tile.startDragAndDrop(TransferMode.MOVE);ClipboardContent payload=new ClipboardContent();payload.putString(t(b,"id"));db.setContent(payload);e.consume();});
+            tile.setOnDragDetected(e->{if(!(canAssign(b)||canRecall(b))||!fresh||busy)return;dragging=true;Dragboard db=tile.startDragAndDrop(TransferMode.MOVE);ClipboardContent payload=new ClipboardContent();payload.putString(t(b,"id"));db.setContent(payload);e.consume();});
             tile.setOnDragDone(e->dragging=false);
             tile.setOnDragOver(e->{JsonNode source=dragged(e.getDragboard());if(fresh&&!busy&&source!=null&&canAssign(source)&&mat!=null&&t(source,"matId").equals(t(b,"matId"))&&!id(source).equals(id(b))){e.acceptTransferModes(TransferMode.MOVE);if(!tile.getStyleClass().contains("drop-target"))tile.getStyleClass().add("drop-target");e.consume();}});
             tile.setOnDragExited(e->tile.getStyleClass().remove("drop-target"));
@@ -100,18 +100,19 @@ public final class DistributionPage extends CategoryPage {
         VBox col=surface(row(heading,space(),countLabel),wrap(mat==null?"Готовые и отозванные пульки":mat.path("controllerConnected").asBoolean()?"Подключён":"Свободен","muted"));
         queue.stream().filter(b->activeMatches.containsKey(id(b))).forEach(b->col.getChildren().add(wrap("Идёт №"+t(b,"number")+" / бой №"+activeMatches.get(id(b)),"work-warning")));col.getChildren().add(scroll(body));
         col.setMinWidth(225);col.setPrefWidth(300);HBox.setHgrow(col,Priority.ALWAYS);
-        col.setOnDragOver(e->{JsonNode h=dragged(e.getDragboard());if(!busy&&fresh&&canAssign(h)&&!Objects.equals(t(h,"matId"),mat==null?"":t(mat,"id"))){e.acceptTransferModes(TransferMode.MOVE);if(!col.getStyleClass().contains("drop-target"))col.getStyleClass().add("drop-target");}e.consume();});
+        col.setOnDragOver(e->{JsonNode h=dragged(e.getDragboard());if(!busy&&fresh&&(mat==null?canRecall(h):canAssign(h))&&!Objects.equals(t(h,"matId"),mat==null?"":t(mat,"id"))){e.acceptTransferModes(TransferMode.MOVE);if(!col.getStyleClass().contains("drop-target"))col.getStyleClass().add("drop-target");}e.consume();});
         col.setOnDragExited(e->col.getStyleClass().remove("drop-target"));
-        col.setOnDragDropped(e->{JsonNode h=dragged(e.getDragboard());boolean accepted=fresh&&!busy&&canAssign(h)&&!Objects.equals(t(h,"matId"),mat==null?"":t(mat,"id"));col.getStyleClass().remove("drop-target");e.setDropCompleted(accepted);e.consume();if(accepted)Platform.runLater(()->{if(mat==null)recall(h);else assign(h,mat);});});
+        col.setOnDragDropped(e->{JsonNode h=dragged(e.getDragboard());boolean accepted=fresh&&!busy&&(mat==null?canRecall(h):canAssign(h))&&!Objects.equals(t(h,"matId"),mat==null?"":t(mat,"id"));col.getStyleClass().remove("drop-target");e.setDropCompleted(accepted);e.consume();if(accepted)Platform.runLater(()->{if(mat==null)recall(h);else assign(h,mat);});});
         return col;
     }
     private void select(JsonNode b,VBox tile){
         for(javafx.scene.Node n:columns.lookupAll(".queue-selected"))n.getStyleClass().remove("queue-selected");tile.getStyleClass().add("queue-selected");selectedId=id(b);actions();
     }
     private boolean canAssign(JsonNode b){return b!=null&&live(b)&&!activeMatches.containsKey(id(b))&&(!t(b,"status").equals("READY")||b.path("currentRevision").asBoolean());}
+    private boolean canRecall(JsonNode b){return b!=null&&live(b)&&!t(b,"matId").isBlank()&&!activeMatches.containsKey(id(b));}
     private JsonNode dragged(Dragboard db){try{UUID id=UUID.fromString(db.getString());return headers.stream().filter(b->id.equals(id(b))).findFirst().orElse(null);}catch(Exception e){return null;}}
     private void assign(JsonNode b,JsonNode mat){if(!canAssign(b)||mat==null||!fresh||busy)return;selectedId=id(b);write(()->api.assignMat(id(b),id(mat)),"Пулька назначена.");}
-    private void recall(JsonNode b){if(!canAssign(b)||!fresh||busy)return;selectedId=id(b);write(()->api.recall(id(b)),"Пулька возвращена.");}
+    private void recall(JsonNode b){if(!canRecall(b)||!fresh||busy)return;selectedId=id(b);write(()->api.recall(id(b)),"Пулька возвращена.");}
     private void reorder(JsonNode b,int delta){if(b==null||!fresh||busy)return;String mat=t(b,"matId");if(mat.isBlank())return;
         var ids=new ArrayList<>(queue(mat).stream().map(RegistryUi::id).toList());int i=ids.indexOf(id(b)),j=i+delta;if(i<0||j<0||j>=ids.size())return;Collections.swap(ids,i,j);write(()->api.queue(UUID.fromString(mat),ids),"Приоритет изменён.");}
     private void reorderBefore(JsonNode source,JsonNode target){String mat=t(source,"matId");if(mat.isBlank()||!fresh||busy)return;

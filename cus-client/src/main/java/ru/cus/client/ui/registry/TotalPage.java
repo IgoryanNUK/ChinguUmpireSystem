@@ -1,7 +1,8 @@
 package ru.cus.client.ui.registry;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.input.*;
 import ru.cus.client.ui.tournaments.StyledDialogs;
 import javafx.scene.control.*;
@@ -21,64 +22,105 @@ public final class TotalPage extends CategoryPage {
     private record Group(Kind kind,UUID id,String discipline,Parameters parameters,List<Person> people,boolean approved,String name){}
     private final ListView<Group> groups=list(this::groupItem);
     private final ListView<Person> members=list(this::personItem);
-    private final Label memberInfo=wrap("","muted");
-    private final VBox suggestions=new VBox(6);
+    private final GridPane cards=new GridPane();
+    private final ScrollPane cardsScroll=scroll(cards);
+    private final Map<Group,VBox> cardNodes=new LinkedHashMap<>();
+    private final Map<UUID,VBox> personNodes=new HashMap<>();
+    private int cardColumns=1;
     private boolean selectingMembers;
-    private final MenuButton categoryMenu=new MenuButton("Категория ▾");
-    private final MenuItem renameItem=new MenuItem("Переименовать…"), editItem=new MenuItem("Границы категории…"), mergeItem=new MenuItem("Объединить с…"), removeItem=new MenuItem("Удалить категорию…");
+    private final Set<UUID> selectedEntries=new LinkedHashSet<>();
     private final ComboBox<String> agesFilter=combo(List.of("Все возрасты"),x->x,"Все возрасты"), sexFilter=combo(List.of("","MALE","FEMALE"),x->x.isEmpty()?"Любой пол":sexName(x),"");
     private final CheckBox problems=new CheckBox("Требуют решения");
     private List<JsonNode> brackets=List.of();
     private final ComboBox<String> filter=combo(List.of(""),s->s.isEmpty()?"Все дисциплины":s,"");
     private final TextField search=text("");
     private final CheckBox singles=new CheckBox("Одиночные");
-    private final Label memberTitle=label("Участники","section-title"),summary=label("","muted");
-    private final Button refresh,create,approve,move,approveReady;
+    private final Label summary=label("","muted");
+    private final Button refresh,create,approveReady;
     private Setup setup;
     private List<Group> all=List.of();
 
     public TotalPage(CategoryClient api,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired){
         super(api,dark,busy,expired);
         refresh=button("Обновить",false,this::reload);approveReady=button("Утвердить готовые",true,this::approveVisible);
-        create=button("+ Категория",false,this::create);approve=button("Утвердить",true,this::approve);
-        move=button("Перенести…",false,()->chooseTarget(selected(),members.getSelectionModel().getSelectedItem(),false));
-        categoryMenu.getStyleClass().add("quiet-button");categoryMenu.setText("Категория");
-        categoryMenu.getItems().addAll(renameItem,editItem,mergeItem,new SeparatorMenuItem(),removeItem);
-        renameItem.setOnAction(e->rename());editItem.setOnAction(e->edit());mergeItem.setOnAction(e->chooseTarget(selected(),null,true));removeItem.setOnAction(e->remove());
+        create=button("+ Категория",false,this::create);
+        create.setTooltip(new Tooltip("Создать категорию из выбранных спортсменов (Ctrl — несколько)"));
         filter.setPrefWidth(172);search.setPromptText("Категория или ФИО");search.setPrefWidth(190);
+        summary.setTooltip(new Tooltip("○ Не утверждена · ✓ Утверждена · #N Пулька сформирована · ▶ В процессе · ✓ #N Завершена · ✓✓ #N Сдана · ! Требует внимания"));
         groups.getSelectionModel().selectedItemProperty().addListener((o,a1,b1)->renderMembers());
-        members.getSelectionModel().selectedItemProperty().addListener((o,a1,b1)->{actions();if(!selectingMembers)showSuggestions();});
+        members.getSelectionModel().selectedItemProperty().addListener((o,a1,b1)->{actions();if(!selectingMembers)updateCardSelection();});
         filter.valueProperty().addListener((o,a1,b1)->render());search.textProperty().addListener((o,a1,b1)->render());singles.selectedProperty().addListener((o,a1,b1)->render());problems.selectedProperty().addListener((o,a1,b1)->render());
         agesFilter.valueProperty().addListener((o,a1,b1)->render());sexFilter.valueProperty().addListener((o,a1,b1)->render());
         var filters=new FlowPane(8,7,filter,agesFilter,sexFilter,search,singles,problems);
-        VBox left=new VBox(7,new FlowPane(7,5,summary,create),groups);left.setMinWidth(210);left.setPrefWidth(320);left.setPadding(new Insets(0,8,0,0));
-        VBox right=new VBox(7,memberTitle,memberInfo,new FlowPane(7,7,move,categoryMenu,approve),members,suggestions);right.setMinWidth(220);right.setPadding(new Insets(0,0,0,8));
-        SplitPane split=new SplitPane(left,right);split.getStyleClass().add("workflow-split");split.setDividerPositions(.32);VBox.setVgrow(split,Priority.ALWAYS);
-        getChildren().addAll(row(label("Тотальник","section-title"),space(),refresh,approveReady),filters,split,notice);actions();
+        cards.setHgap(10);cards.setVgap(10);cards.setMinWidth(0);cards.setMaxWidth(Double.MAX_VALUE);
+        cardsScroll.setMinHeight(100);cardsScroll.viewportBoundsProperty().addListener((o,a1,b1)->{
+            int columns=Math.max(1,Math.min(4,(int)((b1.getWidth()+10)/290)));
+            if(columns!=cardColumns){cardColumns=columns;renderCards();}
+        });
+        getChildren().addAll(row(label("Категории","section-title"),space(),refresh,create,approveReady),
+            filters,summary,cardsScroll,notice);
+        VBox.setVgrow(cardsScroll,Priority.ALWAYS);actions();
+    }
+    private void renderCards(){
+        cards.getChildren().clear();cards.getColumnConstraints().clear();cardNodes.clear();personNodes.clear();
+        for(int i=0;i<cardColumns;i++){ColumnConstraints c=new ColumnConstraints();c.setPercentWidth(100.0/cardColumns);c.setMinWidth(0);c.setHgrow(Priority.ALWAYS);c.setFillWidth(true);cards.getColumnConstraints().add(c);}
+        var visible=groups.getItems();
+        if(visible.isEmpty()){cards.add(wrap("Нет категорий по выбранным фильтрам.","muted"),0,0,cardColumns,1);return;}
+        for(int i=0;i<visible.size();i++){
+            Group g=visible.get(i);VBox card=new VBox(6);card.getStyleClass().add("category-card");
+            card.setMinWidth(0);card.setMaxWidth(Double.MAX_VALUE);card.setAlignment(Pos.TOP_LEFT);card.setFocusTraversable(true);
+            if(g.kind()==Kind.CATEGORY&&g.people().size()==1)card.getStyleClass().add("category-single");
+            Node heading=groupItem(g);card.getChildren().add(heading);
+            for(Person person:g.people()){
+                VBox v=(VBox)personItem(person);v.getStyleClass().add("category-roster-person");v.setMinWidth(0);v.setMaxWidth(Double.MAX_VALUE);v.setFocusTraversable(true);
+                v.setOnKeyPressed(e->{if(e.getCode()==KeyCode.ENTER||e.getCode()==KeyCode.SPACE){selectPerson(g,person,e.isControlDown()||e.isShiftDown());e.consume();}});
+                personNodes.put(person.entry(),v);card.getChildren().add(v);
+            }
+            card.setOnMouseClicked(e->{if(e.getButton()==MouseButton.PRIMARY&&!e.isConsumed()){groups.getSelectionModel().select(g);selectedEntries.clear();updateCardSelection();actions();e.consume();}});
+            card.setOnKeyPressed(e->{if(e.getCode()==KeyCode.ENTER||e.getCode()==KeyCode.SPACE){groups.getSelectionModel().select(g);selectedEntries.clear();updateCardSelection();actions();e.consume();}});
+            installDropTarget(card,g);cardNodes.put(g,card);cards.add(card,i%cardColumns,i/cardColumns);GridPane.setValignment(card,javafx.geometry.VPos.TOP);
+        }
+        updateCardSelection();
+    }
+    private void selectPerson(Group g,Person p,boolean multiple){
+        groups.getSelectionModel().select(g);members.getSelectionModel().select(p);
+        if(!multiple)selectedEntries.clear();
+        if(multiple&&selectedEntries.contains(p.entry()))selectedEntries.remove(p.entry());else selectedEntries.add(p.entry());
+        updateCardSelection();actions();
+    }
+    private void updateCardSelection(){
+        Group selected=selected();Person person=members.getSelectionModel().getSelectedItem();
+        cardNodes.forEach((g,v)->{v.getStyleClass().remove("category-selected");if(g.equals(selected))v.getStyleClass().add("category-selected");});
+        personNodes.forEach((id,v)->{v.getStyleClass().remove("person-selected");if(selectedEntries.contains(id))v.getStyleClass().add("person-selected");});
     }
     private javafx.scene.Node groupItem(Group g){
-        String heading=disciplineName(g.discipline())+(g.parameters()==null?"":" · "+ages(g.parameters())+" лет · "+sexShort(g.parameters().sex()));
-        String status=g.kind()!=Kind.CATEGORY?"":g.approved()?"Утверждена":g.people().size()==1?"Одиночка":"Не утверждена";
-        var br=brackets.stream().filter(b->Objects.equals(uuid(b,"categoryId"),g.id())).findFirst().orElse(null);
-        if(br!=null)status+=" · Пулька №"+t(br,"number")+(br.path("currentRevision").asBoolean()?"":" (устарела)");
-        Label name=wrap(g.name(),"work-item-title");name.setMinWidth(0);HBox.setHgrow(name,Priority.ALWAYS);
-        Label count=label(""+g.people().size(),"work-count");
-        VBox b=new VBox(3,wrap(heading,"muted"),row(name,count));
-        if(!status.isBlank())b.getChildren().add(wrap(status,g.people().size()==1?"work-warning":"muted"));
-        if(g.parameters()!=null)b.getChildren().add(wrap(ranksLabel(g.parameters())+(isSparring(g.discipline())?" · "+weights(g.parameters()):""),"muted"));
-        b.setMinWidth(0);
+        Label name=wrap(g.kind()==Kind.CATEGORY?g.name():g.name()+" · "+disciplineName(g.discipline()),"work-item-title");name.setMinWidth(0);HBox.setHgrow(name,Priority.ALWAYS);
+        Label count=label(""+g.people().size(),"work-count");count.setTooltip(new Tooltip("Спортсменов: "+g.people().size()));
+        HBox heading=row(name,count);heading.setAlignment(Pos.CENTER_LEFT);
+        VBox b=new VBox(3,heading);b.setMinWidth(0);
         if(g.kind()==Kind.CATEGORY){
-            b.setOnDragDetected(e->{if(!fresh||busy||started(g))return;var db=b.startDragAndDrop(TransferMode.MOVE);var c=new ClipboardContent();c.putString("category:"+g.id());db.setContent(c);e.consume();});
-            ContextMenu menu=new ContextMenu();
-            MenuItem merge=new MenuItem("Объединить с…"),rename=new MenuItem("Переименовать…"),delete=new MenuItem("Удалить категорию…");
-            merge.setOnAction(e->{groups.getSelectionModel().select(g);chooseTarget(g,null,true);});rename.setOnAction(e->{groups.getSelectionModel().select(g);rename();});delete.setOnAction(e->{groups.getSelectionModel().select(g);remove();});
-            menu.getItems().addAll(rename,merge,delete);
-            b.setOnContextMenuRequested(e->{if(fresh&&!busy&&!started(g)){menu.show(b,e.getScreenX(),e.getScreenY());e.consume();}});
+            Label state=WorkflowStatus.category(g.approved(),g.people().size(),bracketFor(g));heading.getChildren().add(1,state);
+            if(!started(g)){
+                MenuItem approve=new MenuItem("Утвердить"), edit=new MenuItem("Изменить параметры…"),merge=new MenuItem("Объединить с…"),delete=new MenuItem("Удалить категорию…");
+                approve.setDisable(g.approved()||g.people().size()<2);
+                approve.setOnAction(e->{groups.getSelectionModel().select(g);approve();});
+                edit.setOnAction(e->{groups.getSelectionModel().select(g);edit();});
+                merge.setOnAction(e->{groups.getSelectionModel().select(g);chooseTarget(g,null,true);});
+                delete.setOnAction(e->{groups.getSelectionModel().select(g);remove();});
+                ContextMenu menu=new ContextMenu(approve,edit,merge,new SeparatorMenuItem(),delete);
+                Button more=button("⋯",false,()->{});more.getStyleClass().add("category-actions");more.setTooltip(new Tooltip("Действия с категорией"));more.setAccessibleText("Действия с категорией");
+                more.setOnAction(e->{if(fresh&&!busy){groups.getSelectionModel().select(g);menu.show(more,javafx.geometry.Side.BOTTOM,0,0);}});
+                heading.getChildren().add(more);
+                b.setOnContextMenuRequested(e->{if(fresh&&!busy){menu.show(b,e.getScreenX(),e.getScreenY());e.consume();}});
+                b.setOnDragDetected(e->{if(!fresh||busy)return;var db=b.startDragAndDrop(TransferMode.MOVE);var c=new ClipboardContent();c.putString("category:"+g.id());db.setContent(c);e.consume();});
+            }
         }
-        b.setOnDragOver(e->{if(dragAllowed(g,e.getDragboard().getString())){e.acceptTransferModes(TransferMode.MOVE);b.getStyleClass().add("drop-target");}e.consume();});
-        b.setOnDragExited(e->b.getStyleClass().remove("drop-target"));
-        b.setOnDragDropped(e->{String payload=e.getDragboard().getString();boolean ok=dragAllowed(g,payload);b.getStyleClass().remove("drop-target");e.setDropCompleted(ok);e.consume();if(ok)javafx.application.Platform.runLater(()->drop(g,payload));});
         return b;
+    }
+    private void installDropTarget(VBox card,Group g){
+        card.setOnDragOver(e->{if(dragAllowed(g,e.getDragboard().getString())){e.acceptTransferModes(TransferMode.MOVE);if(!card.getStyleClass().contains("drop-target"))card.getStyleClass().add("drop-target");}e.consume();});
+        card.setOnDragExited(e->{card.getStyleClass().remove("drop-target");});
+        card.setOnDragDropped(e->{String payload=e.getDragboard().getString();boolean ok=dragAllowed(g,payload);card.getStyleClass().remove("drop-target");e.setDropCompleted(ok);e.consume();if(ok)javafx.application.Platform.runLater(()->drop(g,payload));});
     }
     private Group groupForEntry(UUID entry){return all.stream().filter(g->g.people().stream().anyMatch(p->p.entry().equals(entry))).findFirst().orElse(null);}
     private Group groupForCategory(UUID id){return all.stream().filter(g->id.equals(g.id())).findFirst().orElse(null);}
@@ -95,14 +137,20 @@ public final class TotalPage extends CategoryPage {
         else {Group source=groupForCategory(id);if(source!=null)transfer(source,target,null,true);}
     }
     private javafx.scene.Node personItem(Person p){
-        VBox v=item(fio(p.athlete()),t(p.athlete(),"clubName")+" · "+t(p.athlete(),"coachName"));
-        v.getChildren().add(wrap(t(p.athlete(),"age")+" лет · "+ru.cus.client.registry.RegistrationFields.rankLabel(t(p.athlete(),"technicalRank"))+(p.weight().isBlank()?"":" · "+p.weight()+" кг"),"muted"));
-        if(!p.reason().isBlank())v.getChildren().add(wrap(p.reason(),"work-warning"));
+        Label name=wrap(fio(p.athlete()),"work-item-title");name.setMinWidth(0);HBox.setHgrow(name,Priority.ALWAYS);
+        HBox heading=row(name);if(!p.reason().isBlank()&&p.warning())heading.getChildren().add(WorkflowStatus.icon("!",p.reason(),"indicator-warning"));
+        String weightText=p.weight().isBlank()?"":" · "+p.weight()+" кг";
+        Group group=groupForEntry(p.entry());if(group!=null&&!isSparring(group.discipline()))weightText="";
+        VBox v=new VBox(2,heading,wrap(t(p.athlete(),"clubName")+" · "+t(p.athlete(),"coachName"),"muted"),wrap(t(p.athlete(),"age")+" лет · "+ru.cus.client.registry.RegistrationFields.rankLabel(t(p.athlete(),"technicalRank"))+weightText,"muted"));
+        if(!p.reason().isBlank())Tooltip.install(v,new Tooltip(p.reason()));
         v.setOnDragDetected(e->{Group g=groupForEntry(p.entry());if(!fresh||busy||g==null||g.kind()==Kind.EXCLUDED||started(g))return;var db=v.startDragAndDrop(TransferMode.MOVE);var c=new ClipboardContent();c.putString("person:"+p.entry());db.setContent(c);e.consume();});
         MenuItem transfer=new MenuItem("Перенести в категорию…"),unassign=new MenuItem("В нераспределённые");
         transfer.setOnAction(e->chooseTarget(groupForEntry(p.entry()),p,false));unassign.setOnAction(e->unassign(groupForEntry(p.entry()),p));
         v.setOnContextMenuRequested(e->{Group g=groupForEntry(p.entry());if(g!=null&&fresh&&!busy&&!started(g)&&g.kind()!=Kind.EXCLUDED){unassign.setDisable(g.kind()!=Kind.CATEGORY);new ContextMenu(transfer,unassign).show(v,e.getScreenX(),e.getScreenY());e.consume();}});
-        v.setOnMouseClicked(e->{if(e.getClickCount()==2&&e.getButton()==MouseButton.PRIMARY)chooseTarget(groupForEntry(p.entry()),p,false);});
+        v.setOnMouseClicked(e->{if(e.getButton()==MouseButton.PRIMARY){
+            groups.getItems().stream().filter(g->g.people().stream().anyMatch(x->x.entry().equals(p.entry()))).findFirst().ifPresent(g->selectPerson(g,p,e.isControlDown()||e.isShiftDown()));
+            if(e.getClickCount()==2)chooseTarget(groupForEntry(p.entry()),p,false);e.consume();
+        }});
         return v;
     }
     private Integer ageBound(int index){String a=agesFilter.getValue();if(a==null||a.equals("Все возрасты"))return null;String[] parts=a.split("–");return Integer.parseInt(parts[Math.min(index,parts.length-1)]);}
@@ -112,7 +160,8 @@ public final class TotalPage extends CategoryPage {
     private boolean started(Group g){var b=bracketFor(g);return b!=null&&!t(b,"status").equals("READY");}
     private boolean confirmChange(Group a,Group b){if((a!=null&&(a.approved()||bracketFor(a)!=null))||(b!=null&&(b.approved()||bracketFor(b)!=null)))return ask("Изменить утверждённые составы?","Текущее утверждение затронутых категорий будет сброшено. Готовые пульки станут устаревшими; их нужно отменить явно перед новой жеребьёвкой. История сохранится.","Продолжить");return true;}
     private boolean problem(Group g){return g.kind()!=Kind.CATEGORY||g.people().size()<2||g.people().stream().anyMatch(Person::warning)||brackets.stream().anyMatch(b->Objects.equals(uuid(b,"categoryId"),g.id())&&!b.path("currentRevision").asBoolean());}
-    private boolean isSparring(String d){return setup!=null&&setup.disciplines().stream().anyMatch(n->t(n,"id").equals(d)&&t(n,"code").equals("SPARRING"));}
+    private String disciplineCode(String d){return setup==null?"":setup.disciplines().stream().filter(n->t(n,"id").equals(d)).map(n->t(n,"code")).findFirst().orElse("");}
+    private boolean isSparring(String d){return disciplineCode(d).equals("SPARRING");}
     private String disciplineName(String id){return setup==null?id:setup.disciplines().stream().filter(n->t(n,"id").equals(id)).map(n->t(n,"name")).findFirst().orElse(id);}
     private JsonNode discipline(String id){return setup.disciplines().stream().filter(n->t(n,"id").equals(id)).findFirst().orElseThrow();}
     @Override public void reload(){
@@ -140,7 +189,7 @@ public final class TotalPage extends CategoryPage {
         for(JsonNode g:CategoryClient.nodes(n.path("categories"))){
             JsonNode cat=g.path(mode?"rule":"category"),p=mode?cat:cat.path("parameters");
             List<Person> people=CategoryClient.nodes(g.path("members")).stream().map(m->person(m,"")).toList();
-            next.add(new Group(Kind.CATEGORY,id(cat),t(cat,"disciplineId"),parse(p),people,g.path("approved").asBoolean(),t(p,"name")));
+            if(!people.isEmpty())next.add(new Group(Kind.CATEGORY,id(cat),t(cat,"disciplineId"),parse(p),people,g.path("approved").asBoolean(),displayName(parse(p),disciplineCode(t(cat,"disciplineId")))));
         }
         for(Kind kind:List.of(Kind.UNASSIGNED,Kind.EXCLUDED)){
             Map<String,List<Person>> map=new LinkedHashMap<>();
@@ -149,6 +198,7 @@ public final class TotalPage extends CategoryPage {
             }
             map.forEach((d,ps)->next.add(new Group(kind,null,d,null,List.copyOf(ps),false,kind==Kind.UNASSIGNED?"Не распределены":"Исключены")));
         }
+        selectedEntries.removeIf(entry->next.stream().noneMatch(g->g.people().stream().anyMatch(p->entry.equals(p.entry()))));
         all=next.stream().sorted(Comparator.comparing((Group g)->disciplineName(g.discipline())).thenComparingInt(g->g.parameters()==null?999:g.parameters().ageMin()).thenComparing(g->g.parameters()==null?"":g.parameters().sex()).thenComparingInt(g->g.parameters()==null?0:rankLevel(g.parameters().rankMin())).thenComparing(g->g.parameters()==null?null:g.parameters().weightMin(),Comparator.nullsFirst(Comparator.naturalOrder()))).toList();fresh=true;
         var ages=new ArrayList<String>();ages.add("Все возрасты");java.util.stream.Stream.concat(setup.rules().stream().map(CategoryForms::parse),all.stream().map(Group::parameters).filter(Objects::nonNull)).sorted(Comparator.comparingInt(Parameters::ageMin)).map(CategoryForms::ages).distinct().forEach(ages::add);
         String oldAge=agesFilter.getValue();agesFilter.getItems().setAll(ages);agesFilter.setValue(ages.contains(oldAge)?oldAge:ages.getFirst());
@@ -170,44 +220,12 @@ public final class TotalPage extends CategoryPage {
         long cats=visible.stream().filter(g->g.kind()==Kind.CATEGORY).count(),one=visible.stream().filter(g->g.kind()==Kind.CATEGORY&&g.people().size()==1).count();
         long unassigned=visible.stream().filter(g->g.kind()==Kind.UNASSIGNED).mapToInt(g->g.people().size()).sum();
         summary.setText("Категории "+cats+" · Одиночки "+one+(unassigned>0?" · Без категории "+unassigned:""));
-        renderMembers();
+        renderCards();renderMembers();
     }
     private void renderMembers(){
         Group g=selected();
-        selectingMembers=true;members.getItems().setAll(g==null?List.of():g.people());if(g!=null&&!g.people().isEmpty())members.getSelectionModel().selectFirst();selectingMembers=false;
-        memberTitle.setText(g==null?"Участники":g.name()+" · "+g.people().size());
-        memberTitle.setMinWidth(0);memberTitle.setWrapText(true);
-        memberInfo.setText(g==null?"":g.parameters()==null?disciplineName(g.discipline()):disciplineName(g.discipline())+" · "+ages(g.parameters())+" лет · "+sexName(g.parameters().sex())+" · "+ranksLabel(g.parameters())+(isSparring(g.discipline())?" · "+weights(g.parameters()):"")+(g.approved()?" · Утверждена":""));
-        actions();showSuggestions();
-    }
-    /** Contextual comparison for the most common problem: a lone athlete without an opponent. */
-    private void showSuggestions(){
-        Group source=selected();Person person=members.getSelectionModel().getSelectedItem();
-        suggestions.getChildren().clear();
-        boolean show=source!=null&&person!=null&&!started(source)&&(source.kind()==Kind.UNASSIGNED||source.kind()==Kind.CATEGORY&&source.people().size()==1);
-        suggestions.setVisible(show);suggestions.setManaged(show);
-        members.setPrefHeight(show?Math.min(230,85*Math.max(1,source.people().size())+12):Region.USE_COMPUTED_SIZE);
-        members.setMaxHeight(show?230:Double.MAX_VALUE);VBox.setVgrow(members,show?Priority.NEVER:Priority.ALWAYS);
-        if(!show)return;
-        var choices=all.stream().filter(g->g.kind()==Kind.CATEGORY&&!Objects.equals(source.id(),g.id())&&source.discipline().equals(g.discipline())&&!started(g)&&!g.people().isEmpty())
-            .sorted(Comparator.comparingDouble(g->distance(person,g))).limit(2).toList();
-        if(choices.isEmpty()){suggestions.getChildren().add(wrap("Нет других категорий этой дисциплины с участниками.","muted"));return;}
-        suggestions.getChildren().add(label("Соседние категории","section-title"));
-        VBox cards=new VBox(7);
-        for(Group target:choices){
-            Label name=wrap(target.name()+" · "+target.people().size(),"work-item-title");name.setMinWidth(0);HBox.setHgrow(name,Priority.ALWAYS);
-            Button transfer=button("Перенести сюда",false,()->transfer(source,target,person,false));transfer.setDisable(!fresh||busy);
-            var heading=new FlowPane(7,4,name,transfer);
-            if(source.kind()==Kind.CATEGORY){Button merge=button("Объединить",false,()->transfer(source,target,null,true));merge.setDisable(!fresh||busy);heading.getChildren().add(merge);}
-            String diff=mismatch(person,target);
-            VBox card=surface(heading,wrap(ages(target.parameters())+" лет · "+sexName(target.parameters().sex())+" · "+ranksLabel(target.parameters())+(isSparring(target.discipline())?" · "+weights(target.parameters()):""),"muted"));
-            if(!diff.isBlank())card.getChildren().add(wrap("Отклонение: "+diff.substring(diff.indexOf(": ")+2),"work-warning"));
-            else card.getChildren().add(label("Соответствует границам","muted"));
-            for(Person p:target.people().stream().limit(3).toList())card.getChildren().add(wrap(fio(p.athlete())+" · "+t(p.athlete(),"clubName")+(p.weight().isBlank()?"":" · "+p.weight()+" кг"),"work-item-title"));
-            if(target.people().size()>3)card.getChildren().add(label("Ещё "+(target.people().size()-3),"muted"));
-            cards.getChildren().add(card);
-        }
-        ScrollPane scroll=scroll(cards);scroll.setPrefViewportHeight(230);scroll.setMinHeight(70);VBox.setVgrow(suggestions,Priority.ALWAYS);suggestions.getChildren().add(scroll);
+        selectingMembers=true;members.getItems().setAll(g==null?List.of():g.people());selectingMembers=false;
+        actions();updateCardSelection();
     }
     private double distance(Person p,Group g){
         Parameters a=g.parameters();int age=p.athlete().path("age").asInt();
@@ -219,10 +237,63 @@ public final class TotalPage extends CategoryPage {
     private List<JsonNode> enabled(){return setup.disciplines().stream().filter(d->d.path("enabled").asBoolean()&&List.of("TUL","SPARRING").contains(t(d,"code"))).toList();}
     private void create(){
         List<JsonNode> options=enabled();if(options.isEmpty()){message("Нет включённых дисциплин.");return;}
-        Form form=new Form();var choice=combo(options,d->t(d,"name"),options.stream().filter(d->t(d,"name").equals(filter.getValue())).findFirst().orElse(options.getFirst()));form.add("Дисциплина",choice);
-        JsonNode discipline=modal("Новая категория",form,choice::getValue);if(discipline==null)return;
-        var data=CategoryForms.edit(this,"Новая категория",discipline,null,setup.bouts(),false);
-        if(data!=null)mutate(()->api.create(new CategoryInput(id(discipline),data.parameters(),null)),"Категория создана.");
+        Group picked=selectedEntries.stream().map(this::groupForEntry).filter(Objects::nonNull).findFirst().orElse(null);
+        JsonNode def=options.stream().filter(d->picked!=null?t(d,"id").equals(picked.discipline()):t(d,"name").equals(filter.getValue())).findFirst().orElse(options.getFirst());
+        var choice=combo(options,d->t(d,"name"),def);
+        Set<UUID> chosen=new LinkedHashSet<>(selectedEntries);
+        TextField find=text("");find.setPromptText("ФИО или клуб");
+        var sex=combo(List.of("MALE","FEMALE"),CategoryForms::sexName,null);
+        sex.setPromptText("Пол категории для смешанного состава");sex.setMaxWidth(Double.MAX_VALUE);
+        ComboBox<JsonNode> bout=combo(List.of(),b->b.isNull()?"По умолчанию":t(b,"name"),null);bout.setMaxWidth(Double.MAX_VALUE);
+        VBox entries=new VBox(4);ScrollPane roster=scroll(entries);roster.setPrefViewportHeight(285);roster.setMinHeight(150);
+        Label preview=wrap("","section-title"),error=wrap("","work-warning"),count=label("","muted");
+        ButtonType ok=new ButtonType("Создать категорию",ButtonBar.ButtonData.OK_DONE);
+        Dialog<CategoryInput> chooser=new Dialog<>();StyledDialogs.style(chooser,this,dark.getAsBoolean());chooser.setTitle("Новая категория");chooser.setResizable(true);
+        chooser.getDialogPane().getButtonTypes().setAll(ButtonType.CANCEL,ok);((Button)chooser.getDialogPane().lookupButton(ok)).getStyleClass().add("primary-button");
+        CategoryInput[] result={null};
+        Supplier<List<Person>> candidates=()->all.stream().filter(g->g.discipline().equals(t(choice.getValue(),"id"))&&g.kind()!=Kind.EXCLUDED&&!started(g)).flatMap(g->g.people().stream()).toList();
+        Supplier<List<Person>> selected=()->candidates.get().stream().filter(p->chosen.contains(p.entry())).toList();
+        Runnable previewUpdate=()->{
+            var persons=selected.get();String code=t(choice.getValue(),"code");count.setText("Выбрано: "+persons.size());
+            boolean mixed=persons.stream().map(p->t(p.athlete(),"sex")).distinct().count()>1;
+            sex.setVisible(mixed);sex.setManaged(mixed);
+            boolean spar=code.equals("SPARRING");bout.setVisible(spar);bout.setManaged(spar);
+            try{
+                var bounds=persons.stream().map(p->new AthleteBounds(p.athlete().path("age").asInt(),t(p.athlete(),"sex"),t(p.athlete(),"technicalRank"),p.weight().isBlank()?null:new java.math.BigDecimal(p.weight()))).toList();
+                var param=infer(bounds,code,sex.getValue(),bout.getValue()==null||bout.getValue().isNull()?null:id(bout.getValue()));
+                result[0]=new CategoryInput(id(choice.getValue()),param,null,persons.stream().map(Person::entry).toList());
+                preview.setText(param.name());error.setText(mixed?"Смешанный состав: выбранный пол применяется к категории.":"");
+            }catch(RuntimeException e){result[0]=null;preview.setText("Параметры будут рассчитаны по выбранным спортсменам");error.setText(persons.isEmpty()?"":e.getMessage());}
+            chooser.getDialogPane().lookupButton(ok).setDisable(result[0]==null);
+        };
+        Runnable render=()->{
+            entries.getChildren().clear();String q=ru.cus.client.registry.RegistrationFields.norm(find.getText());
+            for(Person p:candidates.get()){
+                if(!ru.cus.client.registry.RegistrationFields.norm(fio(p.athlete())+" "+t(p.athlete(),"clubName")).contains(q))continue;
+                CheckBox check=new CheckBox();check.setSelected(chosen.contains(p.entry()));check.setAccessibleText(fio(p.athlete()));
+                VBox desc=item(fio(p.athlete()),t(p.athlete(),"clubName")+" · "+t(p.athlete(),"age")+" лет · "+ru.cus.client.registry.RegistrationFields.rankLabel(t(p.athlete(),"technicalRank"))+(isSparring(t(choice.getValue(),"id"))&&!p.weight().isBlank()?" · "+p.weight()+" кг":""));
+                HBox.setHgrow(desc,Priority.ALWAYS);HBox line=row(check,desc);line.getStyleClass().add("draw-roster-row");
+                check.selectedProperty().addListener((o,old,now)->{if(now)chosen.add(p.entry());else chosen.remove(p.entry());previewUpdate.run();});
+                desc.setOnMouseClicked(e->check.setSelected(!check.isSelected()));entries.getChildren().add(line);
+            }
+            if(entries.getChildren().isEmpty())entries.getChildren().add(label("Нет доступных спортсменов","muted"));previewUpdate.run();
+        };
+        Runnable profiles=()->{
+            var list=new ArrayList<JsonNode>();list.add(com.fasterxml.jackson.databind.node.NullNode.getInstance());
+            setup.bouts().stream().filter(b->t(b,"disciplineId").equals(t(choice.getValue(),"id"))).forEach(list::add);
+            var ids=selected.get().stream().map(p->groupForEntry(p.entry())).filter(g->g!=null&&g.parameters()!=null).map(g->g.parameters().boutRulesId()).distinct().toList();
+            bout.getItems().setAll(list);bout.setValue(ids.size()==1&&ids.getFirst()!=null?list.stream().filter(b->!b.isNull()&&id(b).equals(ids.getFirst())).findFirst().orElse(list.getFirst()):list.getFirst());
+        };
+        choice.valueProperty().addListener((o,a,b)->{chosen.clear();sex.setValue(null);profiles.run();render.run();});
+        sex.valueProperty().addListener((o,a,b)->previewUpdate.run());bout.valueProperty().addListener((o,a,b)->previewUpdate.run());find.textProperty().addListener((o,a,b)->render.run());
+        VBox body=new VBox(8,choice,find,roster,count,preview,sex,bout,error);body.setPrefWidth(560);chooser.getDialogPane().setContent(body);chooser.getDialogPane().setPrefWidth(600);
+        profiles.run();render.run();
+        chooser.setResultConverter(b->b==ok?result[0]:null);dialogOpen=true;CategoryInput input;try{input=chooser.showAndWait().orElse(null);}finally{dialogOpen=false;}
+        if(input!=null){
+            boolean historic=input.entryIds().stream().map(this::groupForEntry).anyMatch(g->g!=null&&(g.approved()||bracketFor(g)!=null));
+            if(historic&&!ask("Изменить утверждённые составы?","Составы затронутых категорий будут пересчитаны, прежние пульки станут устаревшими.","Продолжить"))return;
+            selectedEntries.clear();mutate(()->api.create(input),"Категория создана.");
+        }
     }
     private void edit(){
         Group g=selected();if(g==null)return;
@@ -230,48 +301,45 @@ public final class TotalPage extends CategoryPage {
         var data=CategoryForms.edit(this,"Изменить категорию",discipline(g.discipline()),g.parameters(),setup.bouts(),true);
         if(data!=null)mutate(()->api.edit(g.id(),new CategoryInput(UUID.fromString(g.discipline()),data.parameters(),data.reason())),"Категория изменена.");
     }
-    private void rename(){
-        Group g=selected();if(g==null||g.id()==null||started(g)||!confirmChange(g,null))return;
-        TextField name=text(g.name());Form form=new Form();form.add("Название",name);
-        String result=modal("Переименовать категорию",form,()->{String n=name.getText().strip();if(n.isBlank()||n.length()>300)throw new IllegalArgumentException("Введите название (до 300 символов).");return n;});
-        if(result!=null&&!result.equals(g.name()))mutate(()->api.rename(g.id(),result),"Название изменено.");
-    }
     private void chooseTarget(Group source,Person person,boolean merging){
         if(!fresh||busy||source==null||started(source)||source.kind()==Kind.EXCLUDED||(!merging&&person==null)||merging&&source.id()==null)return;
-        var targets=all.stream().filter(g->g.kind()==Kind.CATEGORY&&g.discipline().equals(source.discipline())&&!Objects.equals(g.id(),source.id())&&!started(g)).toList();
+        var candidates=all.stream().filter(g->g.kind()==Kind.CATEGORY&&g.discipline().equals(source.discipline())&&!Objects.equals(g.id(),source.id())&&!started(g));
+        Person reference=person!=null?person:source.people().stream().findFirst().orElse(null);
+        var targets=(reference==null?candidates:candidates.sorted(Comparator.comparingDouble(g->distance(reference,g)))).toList();
         if(targets.isEmpty()){message("Нет другой доступной категории этой дисциплины.");return;}
         targetDialog(source,person,merging,targets,null);
     }
     private void transfer(Group source,Group target,Person person,boolean merging){
         if(!fresh||busy||started(source)||started(target))return;
-        // A straightforward move within the rules needs no modal confirmation.
-        if(!merging&&mismatch(person,target).isBlank()&&!source.approved()&&!target.approved()&&bracketFor(source)==null&&bracketFor(target)==null){mutate(()->api.assign(person.entry(),new AssignmentInput(target.id(),null)),"Спортсмен перенесён.");return;}
-        targetDialog(source,person,merging,List.of(target),target);
+        if(!merging){if(confirmChange(source,target))mutate(()->api.assign(person.entry(),new AssignmentInput(target.id(),null)),"Спортсмен перенесён.");return;}
+        targetDialog(source,person,true,List.of(target),target);
     }
     private void targetDialog(Group source,Person person,boolean merging,List<Group> targets,Group fixed){
         Dialog<ButtonType> d=new Dialog<>();StyledDialogs.style(d,this,dark.getAsBoolean());d.setTitle(merging?"Объединить категории":"Перенести спортсмена");d.setResizable(true);
         var choice=combo(targets,g->g.name()+" · "+g.people().size(),fixed==null?targets.getFirst():fixed);choice.setMaxWidth(Double.MAX_VALUE);choice.setDisable(fixed!=null);
-        TextField combinedName=text("");combinedName.setPromptText("Название объединённой категории");combinedName.setManaged(merging);combinedName.setVisible(merging);
-        TextArea why=new TextArea();why.setPromptText("Причина отклонения от положения");why.setPrefRowCount(2);why.setWrapText(true);
+        Label combinedName=wrap("","section-title");combinedName.setManaged(merging);combinedName.setVisible(merging);
+        TextArea why=new TextArea();why.setPromptText("Комментарий (необязательно)");why.setPrefRowCount(2);why.setWrapText(true);
         Label differences=wrap("","work-warning"),details=wrap("","muted"),error=wrap("","work-warning");
         VBox targetRoster=new VBox(5);ScrollPane roster=scroll(targetRoster);roster.setPrefViewportHeight(190);roster.setMinHeight(100);
         Label from=wrap(source.name()+(merging?" · "+source.people().size():" · "+fio(person.athlete())),"work-item-title");
-        Runnable update=()->{Group target=choice.getValue();if(target==null)return;combinedName.setText(target.name());targetRoster.getChildren().setAll(target.people().stream().map(p->item(fio(p.athlete()),t(p.athlete(),"clubName")+" · "+p.weight())).toList());
+        Runnable update=()->{Group target=choice.getValue();if(target==null)return;
+            Parameters merged=merging?combinedRange(target.parameters(),source.parameters(),isSparring(target.discipline())):target.parameters();
+            Group resulting=new Group(Kind.CATEGORY,target.id(),target.discipline(),merged,target.people(),false,merged.name());
+            combinedName.setText(displayName(merged,disciplineCode(target.discipline())));targetRoster.getChildren().setAll(target.people().stream().map(p->item(fio(p.athlete()),t(p.athlete(),"clubName")+" · "+p.weight())).toList());
             if(target.people().isEmpty())targetRoster.getChildren().add(label("Нет участников","muted"));
             var moving=merging?source.people():List.of(person);var stream=java.util.stream.Stream.concat(moving.stream(),merging?target.people().stream():java.util.stream.Stream.empty());
-            var diffs=stream.map(p->mismatch(p,target)).filter(x->!x.isBlank()).toList();differences.setText(String.join("\n",diffs));differences.setVisible(!diffs.isEmpty());differences.setManaged(!diffs.isEmpty());
+            var diffs=stream.map(p->mismatch(p,resulting)).filter(x->!x.isBlank()).toList();differences.setText(String.join("\n",diffs));differences.setVisible(!diffs.isEmpty());differences.setManaged(!diffs.isEmpty());
             why.setVisible(!diffs.isEmpty());why.setManaged(!diffs.isEmpty());
-            details.setText(ages(target.parameters())+" лет · "+sexName(target.parameters().sex())+" · "+ranksLabel(target.parameters())+(isSparring(target.discipline())?" · "+weights(target.parameters()):"")+"\nПосле переноса: "+(moving.size()+target.people().size())+" спортсменов"+(merging?". Исходная категория будет удалена из тотальника.": ""));
+            details.setText("После переноса: "+(moving.size()+target.people().size())+" спортсменов"+(merging?". Исходная категория будет удалена.": "")+(merging&&!Objects.equals(source.parameters().boutRulesId(),target.parameters().boutRulesId())?"\nРегламент боя — из целевой категории.":""));
         };
         choice.valueProperty().addListener((o,a,b)->update.run());update.run();
         VBox body=new VBox(8,from,label("В категорию","muted"),choice,combinedName,details,roster,differences,why,error);body.setPrefWidth(530);
         ScrollPane content=scroll(body);content.setPrefViewportHeight(405);d.getDialogPane().setContent(content);d.getDialogPane().setPrefWidth(570);
         ButtonType ok=new ButtonType(merging?"Объединить":"Перенести",ButtonBar.ButtonData.OK_DONE);d.getDialogPane().getButtonTypes().setAll(ButtonType.CANCEL,ok);((Button)d.getDialogPane().lookupButton(ok)).getStyleClass().add("primary-button");
-        d.getDialogPane().lookupButton(ok).addEventFilter(javafx.event.ActionEvent.ACTION,e->{if(merging&&(combinedName.getText().isBlank()||combinedName.getText().length()>300)){error.setText("Введите название объединённой категории.");e.consume();}else if(why.isManaged()&&why.getText().isBlank()){error.setText("Укажите причину отклонения.");e.consume();}});
         dialogOpen=true;boolean accepted;try{accepted=d.showAndWait().filter(ok::equals).isPresent();}finally{dialogOpen=false;}
         if(!accepted)return;Group target=choice.getValue();if(!confirmChange(source,target))return;
         String reason=why.isManaged()?ru.cus.client.registry.RegistrationFields.nullable(why.getText()):null;
-        if(merging){Parameters p=target.parameters();Parameters merged=new Parameters(combinedName.getText().strip(),p.sex(),p.ageMin(),p.ageMax(),p.rankMin(),p.rankMax(),p.weightMin(),p.weightMax(),p.boutRulesId());mutate(()->api.merge(target.id(),new MergeInput(List.of(source.id()),merged,reason)),"Категории объединены.");}
+        if(merging){Parameters p=combinedRange(target.parameters(),source.parameters(),isSparring(target.discipline()));Parameters merged=titled(p,disciplineCode(target.discipline()));mutate(()->api.merge(target.id(),new MergeInput(List.of(source.id()),merged,reason)),"Категории объединены.");}
         else mutate(()->api.assign(person.entry(),new AssignmentInput(target.id(),reason)),"Спортсмен перенесён.");
     }
     private String mismatch(Person p,Group c){
@@ -287,7 +355,7 @@ public final class TotalPage extends CategoryPage {
     }
     private void remove(){
         Group g=selected();if(g==null||g.id()==null||started(g)||!confirmChange(g,null))return;
-        if(ask("Удалить категорию?","«"+g.name()+"» исчезнет из тотальника. "+(g.people().isEmpty()?"":"Участники ("+g.people().size()+") останутся в реестре и перейдут в нераспределённые."),"Удалить"))mutate(()->api.remove(g.id()),"Категория удалена.");
+        if(ask("Удалить категорию?","«"+g.name()+"» исчезнет из категорий. "+(g.people().isEmpty()?"":"Участники ("+g.people().size()+") останутся в реестре и перейдут в нераспределённые."),"Удалить"))mutate(()->api.remove(g.id()),"Категория удалена.");
     }
     private List<Group> readyVisible(){return groups.getItems().stream().filter(g->g.kind()==Kind.CATEGORY&&!g.approved()&&!started(g)&&g.people().size()>=2&&g.people().stream().noneMatch(Person::warning)).toList();}
     private void approveVisible(){
@@ -297,22 +365,13 @@ public final class TotalPage extends CategoryPage {
     }
     private void approve(){
         Group g=selected();if(g==null||g.id()==null||g.approved()||g.people().size()<2||started(g))return;
-        String why=null;
-        if(g.people().stream().anyMatch(Person::warning)){
-            Form f=new Form();TextArea field=new TextArea();field.setPrefRowCount(2);field.setPromptText("Причина отклонения от положения");f.add("Причина",field);
-            why=modal("Утвердить: "+g.name(),f,()->{if(field.getText().isBlank())throw new IllegalArgumentException("Укажите причину.");return field.getText().strip();});if(why==null)return;
-        }
-        String reason=why;mutate(()->api.approve(g.id(),new ApprovalInput(reason)),"Категория утверждена.");
+        if(g.people().stream().anyMatch(Person::warning)&&!ask("Утвердить категорию?","Есть отклонения от параметров. Проверьте состав.","Утвердить"))return;
+        mutate(()->api.approve(g.id(),new ApprovalInput(null)),"Категория утверждена.");
     }
     private void mutate(Supplier<CompletableFuture<JsonNode>> operation,String info){run(()->operation.get().thenCompose(v->api.total().thenCombine(api.brackets(false),(n,b)->new Object[]{n,b})),v->{brackets=(List<JsonNode>)v[1];apply((JsonNode)v[0],false);message(info);},true);}
     @Override protected void actions(){
-        if(refresh==null)return;boolean ok=fresh&&!busy;Group g=selected();boolean cat=g!=null&&g.kind()==Kind.CATEGORY;
-        boolean mutable=ok&&cat&&!started(g);
-        refresh.setDisable(busy);create.setDisable(!ok);int ready=readyVisible().size();approveReady.setText("Утвердить готовые"+(ready>0?" ("+ready+")":""));approveReady.setDisable(!ok||ready==0);categoryMenu.setDisable(!mutable);
-        renameItem.setDisable(!mutable);editItem.setDisable(!mutable);removeItem.setDisable(!mutable);mergeItem.setDisable(!mutable);
-        approve.setDisable(!mutable||g.approved()||g.people().size()<2);
-        approve.setVisible(cat&&!g.approved());approve.setManaged(approve.isVisible());
-        categoryMenu.setVisible(cat);categoryMenu.setManaged(cat);
-        move.setDisable(!ok||g==null||g.kind()==Kind.EXCLUDED||started(g)||members.getSelectionModel().getSelectedItem()==null);
+        if(refresh==null)return;boolean ok=fresh&&!busy;
+        refresh.setDisable(busy);create.setDisable(!ok);create.setText("+ Категория"+(selectedEntries.size()>1?" ("+selectedEntries.size()+")":""));
+        int ready=readyVisible().size();approveReady.setText("Утвердить готовые"+(ready>0?" ("+ready+")":""));approveReady.setDisable(!ok||ready==0);
     }
 }

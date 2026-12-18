@@ -1,29 +1,31 @@
 package ru.cus.client.ui.registry;
 
-import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import ru.cus.client.api.*;
+import ru.cus.client.ui.CompactNavigation;
 import java.util.UUID;
 import java.util.function.*;
 import static ru.cus.client.ui.registry.RegistryUi.*;
 
 public final class OfficialsWorkspace extends BorderPane {
     private final CategoryClient client;private final AuthClient.Workspace session;private final BooleanSupplier dark;private final Consumer<Boolean> busy;private final Runnable expired;
-    private CategoryPage page;private DistributionPage.ViewState distributionState;private final ru.cus.client.ui.BrandAssets brand;private final VBox nav=new VBox(8);
+    private CategoryPage page;private DistributionPage.ViewState distributionState;private final ru.cus.client.ui.BrandAssets brand;private final CompactNavigation nav=new CompactNavigation();
     public OfficialsWorkspace(AuthClient api,AuthClient.Workspace session,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired,Runnable logout){
         this.client=new CategoryClient(api,session.session(),session.identity().tournamentId());this.session=session;this.dark=dark;this.busy=busy;this.expired=expired;
-        getStyleClass().addAll("workspace","tournament-workspace");nav.getStyleClass().add("sidebar");nav.setPadding(new Insets(20,12,16,12));nav.setPrefWidth(208);
-        brand=new ru.cus.client.ui.BrandAssets(true,dark.getAsBoolean());nav.getChildren().addAll(brand,new Separator(),wrap(session.tournamentName(),"work-item-title"),wrap(session.identity().role()==AuthClient.Role.ARBITER?"Арбитр · "+session.matName():"Главный судья","muted"));
+        getStyleClass().addAll("workspace","tournament-workspace");
+        brand=new ru.cus.client.ui.BrandAssets(true,dark.getAsBoolean());
+        var separator=new Separator();var event=wrap(session.tournamentName(),"work-item-title");var role=wrap(session.identity().role()==AuthClient.Role.ARBITER?"Арбитр · "+session.matName():"Главный судья","muted");
+        nav.getChildren().addAll(brand,separator,event,role);nav.expandedOnly(brand,separator,event,role);
         if(session.identity().role()==AuthClient.Role.CHIEF_JUDGE){
-            nav.getChildren().addAll(navButton("Категории",()->show("rules",null)),navButton("Тотальник",()->show("total",null)),navButton("Пульки",()->show("brackets",null)),navButton("Распределение",()->show("board",null)));
+            nav.getChildren().addAll(navButton("Положение","Полож.",()->show("rules",null)),navButton("Категории","Кат.",()->show("total",null)),navButton("Пульки","Пульки",()->show("brackets",null)),navButton("Распределение","Расп.",()->show("board",null)));
         }
-        Region spacer=new Region();VBox.setVgrow(spacer,Priority.ALWAYS);nav.getChildren().addAll(spacer,navButton("Выйти",()->{if(page==null||page.canLeave())logout.run();}));
+        Region spacer=new Region();VBox.setVgrow(spacer,Priority.ALWAYS);nav.getChildren().addAll(spacer,navButton("Выйти","Выход",()->{if(page==null||page.canLeave())logout.run();}));
         if(session.identity().role()==AuthClient.Role.ARBITER){page=new MatWorkspace(client,dark,busy,expired,session.identity().matId(),session.matName(),logout);setCenter(page);page.reload();}
         else {setLeft(nav);show("total",null);}
     }
-    private Button navButton(String title,Runnable r){Button b=new Button(title);b.getStyleClass().add("nav-button");b.setMaxWidth(Double.MAX_VALUE);b.setAlignment(Pos.CENTER_LEFT);b.setOnAction(e->r.run());return b;}
+    private Button navButton(String title,String shortText,Runnable r){Button b=new Button(title);b.getStyleClass().add("nav-button");b.setMaxWidth(Double.MAX_VALUE);b.setAlignment(Pos.CENTER_LEFT);b.setOnAction(e->r.run());nav.register(b,shortText);return b;}
     private void show(String mode,UUID bracket){
         if(page!=null){if(!page.canLeave())return;page.dispose();setLeft(nav);}
         page=switch(mode){

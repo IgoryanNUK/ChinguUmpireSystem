@@ -2,6 +2,7 @@ package ru.cus.client.ui.tournaments;
 
 import javafx.application.Platform;
 import ru.cus.client.ui.BrandAssets;
+import ru.cus.client.ui.CompactNavigation;
 import ru.cus.client.ui.registry.RegistryPage;
 import ru.cus.client.ui.registry.CategoryPage;
 import ru.cus.client.ui.registry.CategoryRulesPage;
@@ -53,7 +54,7 @@ public final class TournamentWorkspace extends BorderPane {
     private AccessManagementDialog accessPage;
     private RegistryPage registryPage;
     private CategoryPage categoryPage;
-    private final Button categoryNav=new Button("Категории"),totalNav=new Button("Тотальник");
+    private final Button categoryNav=new Button("Положение"),totalNav=new Button("Категории");
     private Node workspaceSidebar;
     private DistributionPage.ViewState distributionState;
     private final Button bracketsNav=new Button("Пульки"),distributionNav=new Button("Распределение");
@@ -94,23 +95,29 @@ public final class TournamentWorkspace extends BorderPane {
         brand=new BrandAssets(true,dark.getAsBoolean());
         Button current=tournamentNav;current.setOnAction(e->showTournaments()); current.getStyleClass().addAll("nav-button","nav-selected"); current.setMaxWidth(Double.MAX_VALUE); current.setAlignment(Pos.CENTER_LEFT);
         Label eventName=wrapped("","muted");eventName.textProperty().bind(activeName.textProperty());
-        VBox side=new VBox(8,brand,new Separator(),styled("СЕКРЕТАРЬ","eyebrow"),eventName,current);
-        for(String name:List.of("Участники","Категории","Тотальник","Пульки","Распределение","Доянги и коды","Результаты")) {
-            if(name.equals("Категории")||name.equals("Тотальник")){
-                Button nav=name.equals("Категории")?categoryNav:totalNav;nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showCategory(nav==totalNav));side.getChildren().add(nav);continue;
+        CompactNavigation side=new CompactNavigation();
+        Label role=styled("СЕКРЕТАРЬ","eyebrow");Separator topLine=new Separator();
+        side.getChildren().addAll(brand,topLine,role,eventName,current);side.expandedOnly(brand,topLine,role,eventName);
+        side.register(current,"Турнир");
+        for(String name:List.of("Участники","Положение","Категории","Пульки","Распределение","Доянги и коды","Результаты")) {
+            if(name.equals("Положение")||name.equals("Категории")){
+                Button nav=name.equals("Положение")?categoryNav:totalNav;nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showCategory(nav==totalNav));side.getChildren().add(nav);side.register(nav,nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
             }
             if(List.of("Пульки","Распределение").contains(name)){
                 Button nav=name.equals("Пульки")?bracketsNav:distributionNav;
-                nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showWorkflow(nav,null));side.getChildren().add(nav);continue;
+                nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showWorkflow(nav,null));side.getChildren().add(nav);side.register(nav,nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
             }
-            if(name.equals("Участники")){registryNav.getStyleClass().add("nav-button");registryNav.setMaxWidth(Double.MAX_VALUE);registryNav.setAlignment(Pos.CENTER_LEFT);registryNav.setOnAction(e->showRegistry());side.getChildren().add(registryNav);continue;}
-            if(name.equals("Доянги и коды")){accessButton.getStyleClass().removeAll("quiet-button","tournament-action");accessButton.getStyleClass().add("nav-button");accessButton.setMaxWidth(Double.MAX_VALUE);accessButton.setAlignment(Pos.CENTER_LEFT);side.getChildren().add(accessButton);continue;}
-            Button b=new Button(name); b.getStyleClass().add("nav-button"); b.setDisable(true); b.setMaxWidth(Double.MAX_VALUE); b.setAlignment(Pos.CENTER_LEFT); side.getChildren().add(b);
+            if(name.equals("Участники")){registryNav.getStyleClass().add("nav-button");registryNav.setMaxWidth(Double.MAX_VALUE);registryNav.setAlignment(Pos.CENTER_LEFT);registryNav.setOnAction(e->showRegistry());side.getChildren().add(registryNav);side.register(registryNav,"Участ.");continue;}
+            if(name.equals("Доянги и коды")){accessButton.getStyleClass().removeAll("quiet-button","tournament-action");accessButton.getStyleClass().add("nav-button");accessButton.setMaxWidth(Double.MAX_VALUE);accessButton.setAlignment(Pos.CENTER_LEFT);side.getChildren().add(accessButton);side.register(accessButton,"Доянги");continue;}
+            Button b=new Button(name); b.getStyleClass().add("nav-button"); b.setDisable(true); b.setMaxWidth(Double.MAX_VALUE); b.setAlignment(Pos.CENTER_LEFT); side.getChildren().add(b);side.register(b,"Итоги");
         }
         Region filler=new Region(); VBox.setVgrow(filler,Priority.ALWAYS);
         connection.getStyleClass().add("muted"); connection.setWrapText(true);
-        exit.setMaxWidth(Double.MAX_VALUE); side.getChildren().addAll(filler,new Separator(),connection,exit);
-        side.getStyleClass().add("sidebar"); side.setPadding(new Insets(20,12,16,12)); side.setPrefWidth(208); side.setMinWidth(208); return side;
+        Label dot=new Label("●");dot.getStyleClass().add("muted");dot.setMaxWidth(Double.MAX_VALUE);dot.setAlignment(Pos.CENTER);
+        dot.visibleProperty().bind(connection.visibleProperty().not());dot.managedProperty().bind(dot.visibleProperty());dot.textFillProperty().bind(connection.textFillProperty());dot.accessibleTextProperty().bind(connection.textProperty());
+        Tooltip statusTip=new Tooltip();statusTip.textProperty().bind(connection.textProperty());Tooltip.install(dot,statusTip);
+        exit.setMaxWidth(Double.MAX_VALUE); side.getChildren().addAll(filler,new Separator(),connection,dot,exit);
+        side.expandedOnly(connection);side.register(exit,"Выход");return side;
     }
     public void updateTheme(){if(brand!=null)brand.setDark(dark.getAsBoolean());}
     private void setupTable() {

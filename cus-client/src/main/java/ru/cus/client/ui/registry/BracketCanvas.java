@@ -27,10 +27,11 @@ final class BracketCanvas {
     static final class Editor {
         final java.util.function.BiConsumer<UUID,UUID> swap;
         final java.util.function.Consumer<UUID> corners;
-        final java.util.function.Consumer<JsonNode> fight;
+        final java.util.function.Consumer<JsonNode> fight,repeat;
         final Map<UUID,List<VBox>> rows=new HashMap<>();
         UUID selected;
-        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight){this.swap=swap;this.corners=corners;this.fight=fight;}
+        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight){this(swap,corners,fight,null);}
+        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight,java.util.function.Consumer<JsonNode> repeat){this.swap=swap;this.corners=corners;this.fight=fight;this.repeat=repeat;}
         void pick(UUID entry){
             if(selected==null){selected=entry;highlight();return;}
             UUID old=selected;selected=null;highlight();if(!old.equals(entry))swap.accept(old,entry);
@@ -66,9 +67,11 @@ final class BracketCanvas {
         HBox top=row(heading,space(),status);
         if(editor!=null&&editor.corners!=null){Button swap=mini("⇄",()->editor.corners.accept(id(m)));swap.setTooltip(new Tooltip("Поменять красный и синий углы этого боя"));top.getChildren().add(swap);}
         if(editor!=null&&editor.fight!=null&&List.of("READY","IN_PROGRESS").contains(t(m,"status"))){Button open=mini(t(m,"status").equals("IN_PROGRESS")?"Открыть":"Бой",()->editor.fight.accept(m));top.getChildren().add(open);}
+        if(editor!=null&&editor.repeat!=null&&canRepeat(m)){Button repeat=mini("↻",()->editor.repeat.accept(m));repeat.setTooltip(new Tooltip("Провести бой повторно"));top.getChildren().add(repeat);}
         VBox v=new VBox(2,top,cornerBox(m,"red",a,editor),cornerBox(m,"blue",a,editor));
         v.getStyleClass().add("bracket-node");v.setMinWidth(0);return v;
     }
+    static boolean canRepeat(JsonNode m){return m!=null&&"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank();}
     static final class Viewport {double zoom=1,h,v;boolean initialized;}
     static Node olympic(JsonNode detail){return olympic(detail,null,new Viewport());}
     static Node olympic(JsonNode detail,Editor editor){return olympic(detail,editor,new Viewport());}

@@ -35,10 +35,11 @@ public class BracketService {
     private static final String HEAD="""
         SELECT b.id,b.number,b.category_id,b.category_revision_id,b.format::text,b.third_place_match,b.status::text,b.created_at,
                r.discipline_id,r.parameters->>'name',COALESCE(c.approved_revision_id=b.category_revision_id AND NOT c.archived,false),
-               (r.parameters->>'ageMin')::integer,(r.parameters->>'ageMax')::integer,r.parameters->>'sex',b.mat_id,b.queue_position
-        FROM brackets b JOIN category_revisions r ON r.id=b.category_revision_id JOIN categories c ON c.id=b.category_id
+               (r.parameters->>'ageMin')::integer,(r.parameters->>'ageMax')::integer,r.parameters->>'sex',b.mat_id,b.queue_position,
+               d.code,r.parameters->>'rankMin',r.parameters->>'rankMax',(r.parameters->>'weightMin')::numeric,(r.parameters->>'weightMax')::numeric
+        FROM brackets b JOIN category_revisions r ON r.id=b.category_revision_id JOIN categories c ON c.id=b.category_id JOIN disciplines d ON d.id=r.discipline_id
         """;
-    private static final RowMapper<Header> HEADER=(r,i)->new Header(r.getObject(1,UUID.class),r.getInt(2),r.getObject(3,UUID.class),r.getObject(4,UUID.class),Format.valueOf(r.getString(5)),r.getBoolean(6),Status.valueOf(r.getString(7)),r.getObject(8,OffsetDateTime.class),r.getObject(9,UUID.class),r.getString(10),r.getBoolean(11),r.getInt(12),r.getInt(13),RegistryService.Sex.valueOf(r.getString(14)),r.getObject(15,UUID.class),r.getObject(16,Integer.class));
+    private static final RowMapper<Header> HEADER=(r,i)->new Header(r.getObject(1,UUID.class),r.getInt(2),r.getObject(3,UUID.class),r.getObject(4,UUID.class),Format.valueOf(r.getString(5)),r.getBoolean(6),Status.valueOf(r.getString(7)),r.getObject(8,OffsetDateTime.class),r.getObject(9,UUID.class),CategoryDisplay.title(r.getString(17),r.getString(14),r.getInt(12),r.getInt(13),r.getString(18),r.getString(19),r.getBigDecimal(20),r.getBigDecimal(21)),r.getBoolean(11),r.getInt(12),r.getInt(13),RegistryService.Sex.valueOf(r.getString(14)),r.getObject(15,UUID.class),r.getObject(16,Integer.class));
     public List<Header> list(JdbcTemplate db,UUID categoryId,UUID disciplineId,boolean includeCancelled){
         return list(db,new BracketFilter(categoryId,disciplineId,null,null,null,null,null,includeCancelled));
     }

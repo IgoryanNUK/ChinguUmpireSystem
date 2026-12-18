@@ -35,8 +35,10 @@ final class TotalPolicy {
     }
     static void confirm(List<String> warnings,String reason) {
         if(warnings.contains("MISSING_WEIGHT")) throw ApiException.conflict("Sparring weight is missing");
+        // Manual placement is already recorded; unusual age/rank/sex/weight ranges are warnings.
     }
     static void checkApproval(int count) {
         if(count<2) throw ApiException.conflict("A category must contain at least two eligible entries before approval");
     }
 }
+

@@ -38,3 +38,4 @@ class TotalPolicyTest {
         TotalPolicy.checkApproval(2);
     }
 }
+

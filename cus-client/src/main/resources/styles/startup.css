@@ -156,3 +156,28 @@
 .registry-page .menu-button { -fx-background-radius: 6; -fx-border-radius: 6; }
 .mat-link { -fx-background-color: transparent; -fx-border-color: transparent; -fx-padding: 0 2; -fx-min-height: 28; -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: -cus-text; -fx-cursor: hand; }
 .mat-link:hover { -fx-text-fill: -cus-accent; }
+
+/* Collapsible workspace navigation and responsive category cards. */
+.compact-nav { -fx-font-size: 11px; -fx-padding: 7 3; -fx-alignment: center; }
+.category-card { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 10; }
+.category-card.category-selected { -fx-border-color: -cus-accent; }
+.category-card.category-single { -fx-border-color: -cus-warning; }
+.category-card.category-selected.category-single { -fx-border-color: -cus-accent; }
+.category-card.drop-target { -fx-background-color: -cus-selected; -fx-border-color: -cus-accent; }
+.category-roster-person { -fx-background-color: -cus-alt; -fx-background-radius: 4; -fx-padding: 6; }
+.category-roster-person:hover, .category-roster-person:focused { -fx-background-color: -cus-hover; }
+.category-roster-person.person-selected { -fx-background-color: -cus-selected; -fx-border-color: -cus-accent; -fx-border-radius: 4; }
+.rank-add { -fx-min-height: 30; -fx-padding: 5 7; }
+
+/* Compact category workflow: icon + meaning in tooltip; no repeated status prose. */
+.workflow-indicator { -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 2 5; -fx-background-radius: 4; }
+.indicator-neutral { -fx-text-fill: -cus-muted; }
+.indicator-warning { -fx-text-fill: -cus-warning; }
+.indicator-accent { -fx-text-fill: -cus-accent; }
+.indicator-good { -fx-text-fill: -cus-success; }
+.tournament-workspace .button.category-actions, .registry-page .button.category-actions { -fx-padding: 0 4; -fx-min-height: 25; -fx-max-height: 25; -fx-min-width: 26; -fx-pref-width: 26; -fx-font-size: 15px; }
+.workflow-indicator { -fx-border-radius: 4; -fx-border-color: transparent; }
+.workflow-indicator.indicator-good, .workflow-indicator.indicator-accent { -fx-border-color: -cus-border; }
+.category-roster-person { -fx-padding: 5 7; }
+.draw-preview { -fx-padding: 14; }
+.draw-roster-row { -fx-padding: 8 10; -fx-background-color: -cus-alt; -fx-background-radius: 4; }

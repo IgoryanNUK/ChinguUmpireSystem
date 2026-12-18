@@ -49,7 +49,7 @@ public final class Stage7DatabaseSelfTest {
         check(totals.get(db,date,c9).category().parameters().name().equals("Renamed"),"manual name preserved");
         check(totals.get(db,date,c9).members().stream().anyMatch(a->a.entryId().equals(manualEntry)),"manual move preserved");
         check(totals.get(db,date,c10).approved(),"approval preserved");
-        check(totals.get(db,date,c11).category().archived(),"superseded draft archived");
+        check(db.queryForObject("SELECT count(*) FROM categories WHERE id=?",Integer.class,c11)==0,"superseded draft deleted");
         check(totals.get(db,date,c12).members().size()==12,"equivalent rule same category");
         var deleted=totals.remove(db,date,c9);
         check(deleted.unassigned().size()==4,"remove releases populated category");
@@ -58,6 +58,7 @@ public final class Stage7DatabaseSelfTest {
         // Merge singles into actual category with explicit deviation.
         totals.merge(db,date,c12,new MergeInput(List.of(c8),null,"Chief judge decision"));
         check(totals.get(db,date,c12).members().size()==13,"merge");
+        check(db.queryForObject("SELECT count(*) FROM categories WHERE id=?",Integer.class,c8)==0,"merged draft deleted");
         totals.approve(db,date,c12,new ApprovalInput("Chief judge decision"));
         var revised=again.total().categories().stream().filter(c->c.category().parameters().name().equals("Revised 11")).findFirst().orElseThrow().category().id();
         guarded(()->brackets.drawBatch(db,date,new DrawBatchInput(List.of(c12,revised),false)));

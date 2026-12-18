@@ -10,7 +10,9 @@ public final class CategoryClient {
     public record Parameters(String name,String sex,int ageMin,int ageMax,String rankMin,String rankMax,
                              BigDecimal weightMin,BigDecimal weightMax,UUID boutRulesId){}
     public record RuleSet(List<Parameters> rules){public RuleSet{rules=List.copyOf(rules);}}
-    public record CategoryInput(UUID disciplineId,Parameters parameters,String overrideReason){}
+    public record CategoryInput(UUID disciplineId,Parameters parameters,String overrideReason,List<UUID> entryIds){
+        public CategoryInput(UUID disciplineId,Parameters parameters,String overrideReason){this(disciplineId,parameters,overrideReason,null);}
+    }
     public record AssignmentInput(UUID categoryId,String overrideReason){}
     public record MergeInput(List<UUID> sourceCategoryIds,Parameters parameters,String overrideReason){}
     public record ApprovalInput(String overrideReason){}
@@ -53,6 +55,8 @@ public final class CategoryClient {
     public CompletableFuture<List<JsonNode>> attempts(UUID bracket,UUID match){return list("brackets/"+bracket+"/matches/"+match+"/attempts");}
     public CompletableFuture<JsonNode> finish(UUID bracket,UUID match,UUID attempt,Object input){return request("brackets/"+bracket+"/matches/"+match+"/attempts/"+attempt+"/finish","POST",input,200);}
     public CompletableFuture<JsonNode> cancelAttempt(UUID bracket,UUID match,UUID attempt){return request("brackets/"+bracket+"/matches/"+match+"/attempts/"+attempt+"/cancel","POST",null,200);}
+    public CompletableFuture<JsonNode> resetPreview(UUID bracket,UUID match){return request("brackets/"+bracket+"/matches/"+match+"/reset-preview","GET",null,200);}
+    public CompletableFuture<JsonNode> resetFight(UUID bracket,UUID match,List<UUID> accepted,List<UUID> retired){return request("brackets/"+bracket+"/matches/"+match+"/reset","POST",Map.of("acceptedAttemptIds",accepted,"retireMatchIds",retired,"reason","Повторное проведение боя"),200);}
     public CompletableFuture<JsonNode> order(UUID id,List<Integer> numbers){return request("brackets/"+id+"/order","PUT",Map.of("matchNumbers",numbers),200);}
     public CompletableFuture<JsonNode> cancel(UUID id){return request("brackets/"+id+"/cancel","POST",null,200);}
     public CompletableFuture<List<JsonNode>> disciplines(){return list("disciplines");}
