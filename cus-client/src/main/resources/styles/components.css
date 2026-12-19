@@ -47,3 +47,16 @@
 .table-cell.status-good, .table-row-cell:selected .table-cell.status-good { -fx-text-fill: -cus-success; }
 .table-cell.status-warning, .table-row-cell:selected .table-cell.status-warning { -fx-text-fill: -cus-warning; }
 .separator .line { -fx-border-color: -cus-border transparent transparent transparent; -fx-border-width: 1 0 0 0; }
+
+/* Popup surfaces use the same palette as application controls. */
+.context-menu { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 6; -fx-border-radius: 6; -fx-padding: 4; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.22), 12, 0.1, 0, 3); }
+.context-menu.dark { -cus-surface: #1D1D26; -cus-border: #363644; -cus-text: #E8E8F0; -cus-muted: #A4A4B7; -cus-hover: #2B2B37; -cus-selected: #34294D; }
+.context-menu .menu-item { -fx-padding: 8 12; -fx-background-radius: 4; }
+.context-menu .menu-item .label { -fx-text-fill: -cus-text; -fx-font-size: 13px; }
+.context-menu .menu-item:focused { -fx-background-color: -cus-hover; }
+.context-menu .menu-item:disabled { -fx-opacity: 0.45; }
+.context-menu .menu-item:disabled:focused { -fx-background-color: transparent; }
+.context-menu .separator .line { -fx-border-color: -cus-border; }
+.combo-box-popup .list-view { -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 5; -fx-border-radius: 5; -fx-padding: 3; }
+.combo-box-popup .list-cell { -fx-padding: 8 10; -fx-background-color: -cus-surface; -fx-text-fill: -cus-text; }
+.combo-box-popup .list-cell:hover, .combo-box-popup .list-cell:selected { -fx-background-color: -cus-selected; }

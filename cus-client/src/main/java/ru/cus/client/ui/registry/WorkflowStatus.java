@@ -16,6 +16,9 @@ final class WorkflowStatus {
         if(count==1)return icon("!","Одиночка — требуется решение","indicator-warning");
         return approved?icon("✓","Утверждена, ожидает жеребьёвки","indicator-good"):icon("○","Не утверждена","indicator-neutral");
     }
+    static Label match(JsonNode m){String state=t(m,"status");
+        return switch(state){case "READY"->icon("▶","Готов к проведению","indicator-accent");case "IN_PROGRESS"->icon("●","Идёт бой","indicator-accent");case "COMPLETED"->icon("✓","Бой завершён","indicator-good");case "WAITING"->icon("◷","Ожидает соперников","indicator-neutral");case "BYE"->icon("—","Проход без боя","indicator-neutral");case "CANCELLED"->icon("×","Бой отменён","indicator-neutral");default->icon("?",state,"indicator-neutral");};
+    }
     static Label bracket(JsonNode h){
         String n=t(h,"number"),status=t(h,"status"),description="Пулька №"+n+" · "+BracketCanvas.state(status);
         if(!h.path("currentRevision").asBoolean())return icon("! #"+n,description+" · Устаревший состав","indicator-warning");

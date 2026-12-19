@@ -23,11 +23,12 @@ final class CategoryForms {
     static String rankRange(String lo,String hi){
         if(lo.equals("BEGINNER"))lo="GUP_10";if(hi.equals("BEGINNER"))hi="GUP_10";
         if(lo.equals(hi))return rankLabel(lo);
+        if(hi.equals("DAN_9"))return rankLabel(lo)+" и выше";
         if(lo.startsWith("GUP_")&&hi.startsWith("GUP_")||lo.startsWith("DAN_")&&hi.startsWith("DAN_"))return lo.substring(4)+"–"+rankLabel(hi);
         return rankLabel(lo)+" — "+rankLabel(hi);
     }
     static String generatedName(Parameters p,boolean sparring){
-        return sexShort(p.sex())+", "+ages(p)+" лет · "+ranksLabel(p)+(sparring?" · "+(p.weightMin()==null&&p.weightMax()==null?"без ограничений веса":weights(p).toLowerCase(Locale.ROOT)):"");
+        return sexShort(p.sex())+", "+ages(p)+" лет · "+ranksLabel(p)+(sparring?" · "+(p.weightMin()==null&&p.weightMax()==null?"без ограничений веса":shortWeight(p).toLowerCase(Locale.ROOT)):"");
     }
     static String displayName(Parameters p,String code){
         return ("SPARRING".equals(code)?"Массоги":"TUL".equals(code)?"Туль":code)+" · "+generatedName(p,"SPARRING".equals(code));
@@ -84,12 +85,13 @@ final class CategoryForms {
         List<Parameters> out=new ArrayList<>();
         for(RankBand rank:ranks)for(WeightBand w:weights){
             Parameters p=new Parameters("",sex,ageMin,ageMax,rank.min(),rank.max(),w.min(),w.max(),bout);
-            String n=name.isBlank()?generatedName(p,sparring):name+(ranks.size()>1?" · "+ranksLabel(p):"")+(sparring&&weights.size()>1?" · "+weights(p).toLowerCase(Locale.ROOT):"");
+            String n=name.isBlank()?generatedName(p,sparring):name+(ranks.size()>1?" · "+ranksLabel(p):"")+(sparring&&weights.size()>1?" · "+shortWeight(p).toLowerCase(Locale.ROOT):"");
             out.add(new Parameters(n,sex,ageMin,ageMax,rank.min(),rank.max(),w.min(),w.max(),bout));
         }
         return out;
     }
     static String num(BigDecimal n){return n==null?"":n.stripTrailingZeros().toPlainString();}
+    static String shortWeight(Parameters p){return p.weightMax()!=null?"До "+num(p.weightMax())+" кг":p.weightMin()!=null?"Свыше "+num(p.weightMin())+" кг":"Без ограничений";}
     static String weights(Parameters p){
         if(p.weightMin()==null&&p.weightMax()==null)return "Без ограничений";
         if(p.weightMin()==null)return "До "+num(p.weightMax())+" кг";

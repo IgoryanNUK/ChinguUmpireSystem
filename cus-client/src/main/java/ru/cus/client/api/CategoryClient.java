@@ -61,6 +61,13 @@ public final class CategoryClient {
     public CompletableFuture<JsonNode> cancel(UUID id){return request("brackets/"+id+"/cancel","POST",null,200);}
     public CompletableFuture<List<JsonNode>> disciplines(){return list("disciplines");}
     public CompletableFuture<List<JsonNode>> mats(){return list("mats");}
+    public AuthClient.Role role(){return session.role();}
+    public CompletableFuture<JsonNode> mat(UUID mat){return request("mats/"+mat,"GET",null,200);}
+    public CompletableFuture<JsonNode> takeMatControl(UUID mat){return request("mats/"+mat+"/control","POST",Map.of("replaceExisting",true),200);}
+    public CompletableFuture<JsonNode> fightQueue(UUID mat){return request("mats/"+mat+"/fights","GET",null,200);}
+    public CompletableFuture<JsonNode> nextFight(UUID mat,UUID match){var body=new HashMap<String,Object>();body.put("matchId",match);return request("mats/"+mat+"/next-match","PUT",body,200);}
+    public CompletableFuture<JsonNode> correctFight(UUID bracket,UUID match,List<UUID> accepted,List<UUID> retired,Object result){return request("brackets/"+bracket+"/matches/"+match+"/correct","POST",Map.of("confirmation",Map.of("acceptedAttemptIds",accepted,"retireMatchIds",retired,"reason","Исправление результата"),"result",result),200);}
+    public CompletableFuture<JsonNode> tiebreak(UUID bracket){return request("brackets/"+bracket+"/tiebreak","POST",null,200);}
     public CompletableFuture<JsonNode> queue(UUID mat){return request("mats/"+mat+"/queue","GET",null,200);}
     public CompletableFuture<JsonNode> queue(UUID mat,List<UUID> ids){return request("mats/"+mat+"/queue","PUT",Map.of("bracketIds",ids),200);}
     public CompletableFuture<JsonNode> assignMat(UUID bracket,UUID mat){return request("brackets/"+bracket+"/assignment","PUT",Map.of("matId",mat),200);}

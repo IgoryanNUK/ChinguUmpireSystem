@@ -8,6 +8,9 @@ import javafx.scene.layout.*;
 import javafx.scene.shape.Line;
 import javafx.util.Duration;
 import ru.cus.hardware.SerialJudgeController;
+import ru.cus.client.ui.CompactNavigation;
+import ru.cus.client.ui.BrandAssets;
+import ru.cus.client.ui.tournaments.StyledDialogs;
 import ru.cus.hardware.CusProtocol.PortState;
 import javafx.scene.shape.Circle;
 import ru.cus.scoring.FightEngine;
@@ -18,12 +21,13 @@ import java.util.Optional;
 
 /** Judicial workspace: a single session for both standalone and bracket fights. */
 public final class RefereeView extends VBox {
-    private enum Screen { BRACKET, FREE, MATCH }
+    private enum Screen { BRACKET, FREE, MATCH, QUEUE }
     private final DemoBracket bracket = new DemoBracket();
-    private final ScoreboardWindow scoreboard = new ScoreboardWindow();
+    private final ScoreboardWindow scoreboard = ScoreboardWindow.shared();
     private final StackPane body = new StackPane();
     private final HBox topBar;
-    private final Button bracketNav, freeNav, matchNav, display;
+    private final Button bracketNav, freeNav, matchNav, display, scheduleNav;
+    private final CompactNavigation rail;
     private final Timeline ticker;
     private final List<String> freeResults = new ArrayList<>();
     private Screen current = Screen.BRACKET;
@@ -56,7 +60,7 @@ public final class RefereeView extends VBox {
         void cancel(Runnable committed);
     }
     private final boolean managed;
-    private Node queueView;
+    private Node queueView,scheduleView,tulView;
     private OfficialActions official;
     private String officialContext="";
     private boolean officialRound;
@@ -67,11 +71,20 @@ public final class RefereeView extends VBox {
         bracketNav = button("Пульки", ()->navigate(Screen.BRACKET));
         freeNav = button("Свободный бой", ()->navigate(Screen.FREE));
         matchNav = button(managed?"Бой":"Поединок", ()->navigate(Screen.MATCH));
-        display = button("Табло", ()->{ if(engine!=null) scoreboard.open(getScene().getWindow(),engine.snapshot()); });
+        display = button("Табло", ()->scoreboard.open(getScene().getWindow(),engine==null?null:engine.snapshot()));
+        scheduleNav=button("Очередь боёв",()->navigate(Screen.QUEUE));
         hardwareButton = button("Поиск блока…", this::configureHardware);
-        HBox top = managed?new HBox(6,matchNav,bracketNav,freeNav,spacer(),hardwareButton,label(matName,"muted"),display):new HBox(6,bracketNav,freeNav,matchNav,spacer(),hardwareButton,label("Ковёр 1","muted"),display);
-        topBar=top;top.setAlignment(Pos.CENTER_LEFT); getChildren().addAll(top,body); VBox.setVgrow(body,Priority.ALWAYS);body.setMinSize(0,0);
-        renderScreen(managed?Screen.MATCH:Screen.BRACKET);
+        HBox top=managed?new HBox(6,label(matName,"section-title"),spacer(),hardwareButton):new HBox(6,bracketNav,freeNav,matchNav,spacer(),hardwareButton,label("Ковёр 1","muted"),display);
+        topBar=top;top.setAlignment(Pos.CENTER_LEFT);body.setMinSize(0,0);
+        if(managed){
+            scoreboard.mat(matName);rail=new CompactNavigation();
+            var brand=new BrandAssets(true,getScene()!=null&&getScene().getRoot().getStyleClass().contains("dark"));rail.getChildren().add(brand);rail.expandedOnly(brand);
+            for(Button b:List.of(scheduleNav,bracketNav,matchNav,freeNav,display)){b.getStyleClass().remove("quiet-button");b.getStyleClass().add("nav-button");rail.getChildren().add(b);rail.register(b,"");}
+            var spacer=new Region();VBox.setVgrow(spacer,Priority.ALWAYS);rail.getChildren().add(spacer);
+            VBox workspace=new VBox(8,top,body);VBox.setVgrow(body,Priority.ALWAYS);workspace.setMinSize(0,0);HBox.setHgrow(workspace,Priority.ALWAYS);
+            HBox layout=new HBox(10,rail,workspace);layout.setMinSize(0,0);getChildren().add(layout);VBox.setVgrow(layout,Priority.ALWAYS);
+        }else{rail=null;getChildren().addAll(top,body);VBox.setVgrow(body,Priority.ALWAYS);}
+        renderScreen(managed?Screen.QUEUE:Screen.BRACKET);
         ticker = new Timeline(new KeyFrame(Duration.millis(40),e->{readHardware();refresh();})); ticker.setCycleCount(Animation.INDEFINITE);
         addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e->{
             if(current==Screen.MATCH && timer!=null && e.getCode()==javafx.scene.input.KeyCode.SPACE && engine!=null && !engine.snapshot().finished() && !(getScene().getFocusOwner() instanceof TextInputControl)){
@@ -178,39 +191,52 @@ public final class RefereeView extends VBox {
     }
     public void pauseForNavigation() { if(engine!=null)engine.pause(); refresh(); }
     public void addWorkspaceControls(Node... controls){if(managed)topBar.getChildren().addAll(controls);}
+    public void addWorkspaceExit(Button exit){if(!managed)return;exit.getStyleClass().removeAll("quiet-button","tournament-action");exit.getStyleClass().add("nav-button");rail.getChildren().add(exit);rail.register(exit,"");}
+    public void setFightQueue(Node value){scheduleView=value;if(current==Screen.QUEUE)renderScreen(Screen.QUEUE);}
+    public void showFightQueue(){navigate(Screen.QUEUE);}
+    public void setPreparation(ScoreboardWindow.Prepared prepared){scoreboard.prepare(prepared);}
+    public void beginTul(Participant red,Participant blue,String caption,java.util.function.Consumer<List<String>> finish,Runnable cancel){
+        if(!managed||hasOfficial())throw new IllegalStateException("Official bout already open");
+        pauseForNavigation();engine=null;timer=null;stopHardware();officialContext=caption;tulView=new TulFightView(red,blue,caption,finish,()->{if(confirm("Отменить бой","Попытка будет отменена. Бой можно провести заново."))cancel.run();});
+        hardwareButton.setVisible(false);hardwareButton.setManaged(false);scoreboard.tul(new ScoreboardWindow.Prepared(caption,red.name(),blue.name(),red.club(),blue.club()));renderScreen(Screen.MATCH);
+    }
+    public void remoteClosed(){if(tulView!=null)tulCommitted();else if(official!=null){pauseForNavigation();officialCommitted();}}
+    public void tulCommitted(){tulView=null;hardwareButton.setVisible(true);hardwareButton.setManaged(true);scoreboard.idle();renderScreen(Screen.QUEUE);}
+
     public void setQueueView(Node queue){queueView=queue;if(managed&&current==Screen.BRACKET)renderScreen(Screen.BRACKET);}
     public void showQueue(){navigate(Screen.BRACKET);}
-    public boolean hasOfficial(){return official!=null;}
-    public boolean readyForOfficial(){return official==null&&canReplace();}
+    public boolean hasOfficial(){return official!=null||tulView!=null;}
+    public boolean readyForOfficial(){return !hasOfficial()&&canReplace();}
     public void beginOfficial(Participant red,Participant blue,Config config,String caption,boolean round,OfficialActions actions){
-        if(!managed||official!=null)throw new IllegalStateException("Official bout already open");
+        if(!managed||hasOfficial())throw new IllegalStateException("Official bout already open");
+        startHardware();scoreboard.boutCaption(caption);
         official=actions;officialContext=caption;officialRound=round;simulation=false;create(red,blue,config,-1);
     }
-    public boolean canExitManaged(){if(official!=null){pauseForNavigation();return confirm("Незавершённый бой","Официальная попытка останется на сервере, но локальный счёт и время будут потеряны. Выйти?");}return true;}
-    public void dispose(){pauseForNavigation();ticker.stop();stopHardware();scoreboard.close();}
+    public boolean canExitManaged(){if(hasOfficial()){pauseForNavigation();return confirm("Незавершённый бой","Официальная попытка останется на сервере, но локальный счёт и время будут потеряны. Выйти?");}return true;}
+    public void dispose(){pauseForNavigation();ticker.stop();stopHardware();scoreboard.prepare(null);scoreboard.idle();}
     private void navigate(Screen target) {
         if(!managed&&target==Screen.MATCH&&engine==null)return;
-        if(managed&&target==Screen.FREE&&official!=null)return;
-        if(target!=Screen.MATCH)pauseForNavigation();
+        if(managed&&target==Screen.FREE&&hasOfficial())return;
+        if(target!=Screen.MATCH)pauseForNavigation();if(target==Screen.FREE&&!hasOfficial())startHardware();
         if(managed&&target==Screen.FREE&&engine!=null&&match==-1&&!engine.snapshot().finished()){renderScreen(Screen.MATCH);return;}
-        if(managed&&target==Screen.MATCH&&official==null){current=Screen.MATCH;pauseForNavigation();renderIdle();return;}
+        if(managed&&target==Screen.MATCH&&!hasOfficial()&&engine==null){current=Screen.MATCH;pauseForNavigation();renderIdle();return;}
         renderScreen(target);
     }
     private void renderIdle(){
-        for(Button b:List.of(bracketNav,freeNav,matchNav))b.getStyleClass().remove("ref-nav-active");matchNav.getStyleClass().add("ref-nav-active");
-        Label hint=label("Выберите бой в пульке","section-title");VBox empty=new VBox(10,hint,button("Пульки",this::showQueue));empty.setAlignment(Pos.CENTER);
+        for(Button b:List.of(bracketNav,freeNav,matchNav,scheduleNav))b.getStyleClass().remove("ref-nav-active");matchNav.getStyleClass().add("ref-nav-active");
+        Label hint=label("Нет открытого боя","section-title");VBox empty=new VBox(10,hint,button("Очередь боёв",this::showFightQueue));empty.setAlignment(Pos.CENTER);
         body.getChildren().setAll(empty);timer=null;refresh();
     }
     private void renderScreen(Screen target) {
         current=target;
-        if(managed&&target==Screen.MATCH&&engine==null){renderIdle();return;}
-        for(Button b:List.of(bracketNav,freeNav,matchNav))b.getStyleClass().remove("ref-nav-active");
-        (target==Screen.BRACKET?bracketNav:target==Screen.FREE||managed&&target==Screen.MATCH&&official==null?freeNav:matchNav).getStyleClass().add("ref-nav-active");
-        body.getChildren().setAll(switch(target){case BRACKET->managed?(queueView==null?new Label("Загрузка очереди…"):queueView):bracketView();case FREE->freeView();case MATCH->matchView();});
+        if(managed&&target==Screen.MATCH&&engine==null&&tulView==null){renderIdle();return;}
+        for(Button b:List.of(bracketNav,freeNav,matchNav,scheduleNav))b.getStyleClass().remove("ref-nav-active");
+        (target==Screen.QUEUE?scheduleNav:target==Screen.BRACKET?bracketNav:target==Screen.FREE?freeNav:matchNav).getStyleClass().add("ref-nav-active");
+        body.getChildren().setAll(switch(target){case BRACKET->managed?(queueView==null?new Label("Загрузка пулек…"):queueView):bracketView();case FREE->freeView();case MATCH->tulView!=null?tulView:matchView();case QUEUE->scheduleView==null?new Label("Загрузка очереди…"):scheduleView;});
         refresh();
     }
     private boolean canReplace() {
-        if(official!=null)return false;
+        if(hasOfficial())return false;
         if(engine==null || engine.snapshot().finished())return true;
         Snapshot s=engine.snapshot();
         if(!s.started() && s.events().isEmpty())return true;
@@ -289,7 +315,7 @@ public final class RefereeView extends VBox {
         try{Participant[] p=new Participant[4];for(int i=0;i<4;i++)p[i]=new Participant(names[i].getText(),clubs[i].getText());
             if(engine!=null&&match>=0&&!engine.snapshot().finished()&&!canReplace())return;
             if((bracket.result(0)!=null||bracket.result(1)!=null||bracket.result(2)!=null)&&!confirm("Изменить пульку","Все результаты этой пульки будут сброшены."))return;
-            bracket.edit(p);if(match>=0){engine=null;scoreboard.close();}renderScreen(Screen.BRACKET);
+            bracket.edit(p);if(match>=0){engine=null;scoreboard.idle();}renderScreen(Screen.BRACKET);
         }catch(IllegalArgumentException ex){error(ex.getMessage());}
     }
     private void editBracketConfig(){Optional<Config> c=configDialog(bracketConfig);c.ifPresent(value->bracketConfig=value);}
@@ -361,20 +387,20 @@ public final class RefereeView extends VBox {
         if(s.redVotes()!=s.blueVotes())combo.setValue(s.redVotes()>s.blueVotes()?Outcome.RED_WIN:Outcome.BLUE_WIN);else if(match<0&&(official==null||officialRound))combo.setValue(Outcome.DRAW);
         TextArea why=new TextArea();why.setPromptText("Причина решения");why.setPrefRowCount(2);
         java.util.function.Predicate<Outcome> needsReason=o->official!=null&&o!=null&&(o==Outcome.RED_DISQUALIFIED||o==Outcome.BLUE_DISQUALIFIED||o!=(s.redVotes()>s.blueVotes()?Outcome.RED_WIN:s.redVotes()<s.blueVotes()?Outcome.BLUE_WIN:Outcome.DRAW));
-        Runnable reasonVisibility=()->{why.setVisible(needsReason.test(combo.getValue()));why.setManaged(why.isVisible());};combo.valueProperty().addListener((o,a,b)->reasonVisibility.run());reasonVisibility.run();
-        selection.getDialogPane().setContent(new VBox(10,label(s.redVotes()+" : "+s.blueVotes(),"section-title"),combo,why));Button ok=(Button)selection.getDialogPane().lookupButton(ButtonType.OK);ok.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(()->combo.getValue()==null||needsReason.test(combo.getValue())&&why.getText().isBlank(),combo.valueProperty(),why.textProperty()));
+        Runnable reasonVisibility=()->{why.setVisible(needsReason.test(combo.getValue()));why.setManaged(why.isVisible());StyledDialogs.resize(selection);};combo.valueProperty().addListener((o,a,b)->reasonVisibility.run());reasonVisibility.run();
+        VBox finishContent=new VBox(10,label(s.redVotes()+" : "+s.blueVotes(),"section-title"),combo,why);finishContent.setMinHeight(Region.USE_PREF_SIZE);why.setMinHeight(85);selection.getDialogPane().setContent(finishContent);selection.setResizable(true);selection.setOnShown(e->StyledDialogs.resize(selection));Button ok=(Button)selection.getDialogPane().lookupButton(ButtonType.OK);ok.disableProperty().bind(javafx.beans.binding.Bindings.createBooleanBinding(()->combo.getValue()==null||needsReason.test(combo.getValue())&&why.getText().isBlank(),combo.valueProperty(),why.textProperty()));
         if(!accepted(selection))return;Outcome outcome=combo.getValue();if(official!=null){official.finish(outcome,s,why.getText().strip(),this::officialCommitted);return;}engine.finish(outcome);Snapshot end=engine.snapshot();String score=end.redVotes()+":"+end.blueVotes();
         if(match>=0)bracket.finish(match,outcome,score);else freeResults.add(end.red().name()+" — "+end.blue().name()+" · "+score+" · "+resultText(end));
         refresh();renderScreen(match>=0?Screen.BRACKET:Screen.FREE);
     }
-    private void officialCommitted(){official=null;engine=null;timer=null;scoreboard.close();renderScreen(Screen.BRACKET);}
+    private void officialCommitted(){official=null;engine=null;timer=null;scoreboard.idle();renderScreen(Screen.QUEUE);}
     private void editTime(){engine.pause();refresh();Dialog<ButtonType>d=dialog("Изменить время");int remaining=engine.snapshot().remaining();Spinner<Integer> min=spinner(0,30,remaining/60),sec=spinner(0,59,remaining%60);GridPane grid=formGrid();grid.addRow(0,label("Минуты"),min);grid.addRow(1,label("Секунды"),sec);d.getDialogPane().setContent(grid);if(accepted(d)){int value=min.getValue()*60+sec.getValue();if(value>1800){error("Максимум 30 минут");return;}engine.setRemainingSeconds(value);refresh();}}
     private void editActiveConfig(){if(official!=null)return;engine.pause();refresh();Snapshot s=engine.snapshot();Optional<Config> cfg=configDialog(s.config());if(cfg.isEmpty())return;if((s.started()||!s.events().isEmpty())&&!confirm("Настройки раундов","Изменение настроек сбросит текущий бой."))return;if(match>=0)bracketConfig=cfg.get();else freeConfig=cfg.get();create(s.red(),s.blue(),cfg.get(),match);}
     private Optional<Config> configDialog(Config config){Dialog<ButtonType>d=dialog("Раунды");Spinner<Integer> rounds=spinner(1,10,config.rounds()),duration=spinner(1,1800,config.roundSeconds()),rest=spinner(1,600,config.breakSeconds()),extra=spinner(1,1800,config.extraSeconds());GridPane g=formGrid();g.addRow(0,label("Раунды"),rounds);g.addRow(1,label("Раунд, с"),duration);g.addRow(2,label("Перерыв, с"),rest);g.addRow(3,label("Доп. раунд, с"),extra);d.getDialogPane().setContent(g);return accepted(d)?Optional.of(new Config(rounds.getValue(),duration.getValue(),rest.getValue(),extra.getValue())):Optional.empty();}
     private void refresh(){
         refreshHardware();
-        if(engine==null){matchNav.setDisable(!managed);freeNav.setDisable(false);display.setDisable(true);return;}
-        Snapshot s=engine.snapshot();matchNav.setDisable(!managed&&s.finished());freeNav.setDisable(official!=null);display.setDisable(false);scoreboard.update(s);if(current!=Screen.MATCH||timer==null)return;
+        if(engine==null){matchNav.setDisable(!managed);freeNav.setDisable(tulView!=null);display.setDisable(false);return;}
+        Snapshot s=engine.snapshot();matchNav.setDisable(!managed&&s.finished());freeNav.setDisable(hasOfficial());display.setDisable(false);if(!s.finished()||current==Screen.MATCH)scoreboard.update(s);else scoreboard.idle();if(current!=Screen.MATCH||timer==null)return;
         context.setText(official!=null?officialContext:match<0?"Свободный поединок":"Бой "+(24+match)+" · "+(match==2?"Финал":"Полуфинал"));
         setTitle(redName,s.red().name());setTitle(blueName,s.blue().name());setTitle(redClub,s.red().club());setTitle(blueClub,s.blue().club());redTotal.setText(""+s.redVotes());blueTotal.setText(""+s.blueVotes());timer.setText(format(s.remaining()));phase.setText(phase(s));
         start.setText(s.running()?"Ⅱ  Пауза":"▶  Старт");start.setDisable(s.finished()||s.remaining()==0);advance.setDisable(s.finished()||s.remaining()==0);timeEdit.setDisable(s.finished());finish.setDisable(s.finished());restart.setDisable(s.finished());swap.setDisable(s.finished()||official!=null);settings.setDisable(s.finished()||official!=null);extra.setDisable(s.finished()||s.running()||s.remaining()>0||s.phase()==Phase.BREAK||(s.phase()==Phase.ROUND&&s.round()<s.config().rounds()));

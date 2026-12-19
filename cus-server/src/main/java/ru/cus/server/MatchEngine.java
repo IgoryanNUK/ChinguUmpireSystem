@@ -11,17 +11,19 @@ public final class MatchEngine {
     public record Score(Result outcome,Integer redScore,Integer blueScore,Decision decisionType,boolean fought,String comment) {}
     public record Accepted(UUID red,UUID blue,Score score) {}
     public record Standing(UUID entryId,int points,int votes,int bouts,int place,boolean tied) {}
-    public static Score validate(Format format,Stage stage,Score s) {
+    public static Score validate(Format format,Stage stage,Score s) {return validate(format,stage,s,4);}
+    public static Score validate(Format format,Stage stage,Score s,int judgeCount) {
         if(s==null||s.outcome==null||s.decisionType==null)throw new IllegalArgumentException("Outcome and decisionType required");
-        if(s.outcome==Result.DRAW&&format==Format.OLYMPIC)throw new IllegalArgumentException("Olympic match requires a winner");
+        if(s.outcome==Result.DRAW&&(format==Format.OLYMPIC||judgeCount==5))throw new IllegalArgumentException("Olympic match requires a winner");
         if(!s.fought) {
             if(!Set.of(Decision.NO_SHOW,Decision.WITHDRAWAL,Decision.DISQUALIFICATION).contains(s.decisionType)||s.outcome==Result.DRAW||s.redScore!=null||s.blueScore!=null)throw new IllegalArgumentException("Unfought bout requires technical winner and no votes");
         } else {
             if(s.decisionType==Decision.NO_SHOW)throw new IllegalArgumentException("No-show cannot be fought");
-            if(s.redScore==null||s.blueScore==null||s.redScore<0||s.blueScore<0||s.redScore>4||s.blueScore>4||s.redScore+s.blueScore>4)throw new IllegalArgumentException("Provide valid judge votes (0..4, sum <=4)");
+            if(s.redScore==null||s.blueScore==null||s.redScore<0||s.blueScore<0||s.redScore>judgeCount||s.blueScore>judgeCount||s.redScore+s.blueScore>judgeCount)throw new IllegalArgumentException("Provide valid judge votes for discipline");
             Result votes=s.redScore>s.blueScore?Result.RED_WIN:s.redScore<s.blueScore?Result.BLUE_WIN:Result.DRAW;
+            if(judgeCount==5&&s.decisionType==Decision.JUDGES&&(s.redScore+s.blueScore!=5||s.outcome==Result.DRAW))throw new IllegalArgumentException("Tul requires five flags and a winner");
             if(s.decisionType==Decision.JUDGES&&votes!=s.outcome)throw new IllegalArgumentException("Outcome does not match judge votes");
-            if(s.decisionType==Decision.DISQUALIFICATION&&(s.outcome==Result.DRAW||(s.outcome==Result.RED_WIN?(s.redScore!=4||s.blueScore!=0):(s.redScore!=0||s.blueScore!=4))))throw new IllegalArgumentException("Disqualification during bout requires 4:0");
+            if(s.decisionType==Decision.DISQUALIFICATION&&(s.outcome==Result.DRAW||(s.outcome==Result.RED_WIN?(s.redScore!=judgeCount||s.blueScore!=0):(s.redScore!=0||s.blueScore!=judgeCount))))throw new IllegalArgumentException("Disqualification during bout requires all votes for winner");
             if(Set.of(Decision.EXTRA_ROUND,Decision.FIRST_HIT).contains(s.decisionType)&&(format!=Format.OLYMPIC||s.outcome==Result.DRAW))throw new IllegalArgumentException("Extra round/first hit requires Olympic winner");
         }
         if(s.decisionType!=Decision.JUDGES&&(s.comment==null||s.comment.isBlank()))throw new IllegalArgumentException("Technical decision requires comment");

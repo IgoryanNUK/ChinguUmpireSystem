@@ -5,6 +5,7 @@ import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
 import javafx.stage.Stage;
 import java.net.URL;
 
@@ -14,14 +15,16 @@ public final class BrandAssets extends VBox {
     private final boolean compact;
     private final Image light=load("logo-light.png"), dark=load("logo-dark.png"), common=load("logo.png");
     private final ImageView view=new ImageView();
-    private final VBox fallback;
+    private final HBox fallback;
     public BrandAssets(boolean compact,boolean darkTheme){
         this.compact=compact;
         setAlignment(compact?Pos.CENTER_LEFT:Pos.CENTER);
         Label name=new Label("Chingu"), descriptor=new Label("UMPIRE SYSTEM");
         name.getStyleClass().add(compact?"brand":"startup-brand");
         descriptor.getStyleClass().add(compact?"eyebrow":"startup-brand-subtitle");
-        fallback=new VBox(1,name,descriptor);fallback.setAlignment(getAlignment());
+        VBox wording=new VBox(1,name,descriptor);
+        Image icon=load("icon.png");ImageView mark=new ImageView(icon);mark.setPreserveRatio(true);mark.setFitWidth(compact?42:66);mark.setFitHeight(compact?42:66);
+        fallback=new HBox(compact?9:13);fallback.setAlignment(compact?Pos.CENTER_LEFT:Pos.CENTER);if(icon!=null)fallback.getChildren().add(mark);fallback.getChildren().add(wording);
         view.setFitWidth(compact?182:300);view.setFitHeight(compact?72:120);
         view.setPreserveRatio(true);view.setSmooth(true);view.setAccessibleText("Chingu Umpire System");
         setDark(darkTheme);
@@ -35,5 +38,6 @@ public final class BrandAssets extends VBox {
         URL url=BrandAssets.class.getResource(DIRECTORY+name);if(url==null)return null;
         Image image=new Image(url.toExternalForm(),false);return image.isError()?null:image;
     }
+    public static ImageView mark(double size){ImageView icon=new ImageView(load("icon.png"));icon.setFitWidth(size);icon.setFitHeight(size);icon.setPreserveRatio(true);icon.setSmooth(true);return icon;}
     public static void installIcon(Stage stage){Image icon=load("icon.png");if(icon!=null)stage.getIcons().setAll(icon);}
 }

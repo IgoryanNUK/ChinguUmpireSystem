@@ -17,7 +17,7 @@ import static ru.cus.client.registry.RegistrationFields.*;
 final class RegistryUi {
     static String t(JsonNode n,String key){return n==null?"":n.path(key).asText("");}
     static UUID id(JsonNode n){return n==null?null:UUID.fromString(t(n,"id"));}
-    static String fio(JsonNode n){return String.join(" ",List.of(t(n,"lastName"),t(n,"firstName"),t(n,"middleName")).stream().filter(s->!s.isBlank()).toList());}
+    static String fio(JsonNode n){return String.join(" ",List.of(t(n,"lastName"),t(n,"firstName"),n.has("technicalRank")||n.has("birthDate")?"":t(n,"middleName")).stream().filter(s->!s.isBlank()).toList());}
     static String dateLabel(String s){try{return LocalDate.parse(s).format(DateTimeFormatter.ofPattern("dd.MM.uuuu"));}catch(Exception e){return s;}}
     static Label label(String s,String style){Label l=new Label(s);l.getStyleClass().add(style);return l;}
     static Label wrap(String s,String style){Label l=label(s,style);l.setWrapText(true);l.setMaxWidth(Double.MAX_VALUE);return l;}

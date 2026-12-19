@@ -163,6 +163,7 @@ public final class AuthClient {
             });
         });
     }
+    public CompletableFuture<Void> deleteMat(Session session,UUID id,UUID matId){return secretaryRequest(session,path(id)+"/mats/"+matId,"DELETE",null,204).thenApply(v->null);}
     public CompletableFuture<Mat> saveMat(Session session,UUID id,UUID matId,MatInput input) {
         var payload=json.createObjectNode();payload.put("name",input.name());payload.put("enabled",input.enabled());
         String resource=path(id)+"/mats";
@@ -277,7 +278,7 @@ public final class AuthClient {
                             case "Category already has a bracket; cancel it explicitly before drawing again" -> "Пулька уже существует. Отмените старую явно перед повторной жеребьёвкой.";
                             case "An entry is already in another non-cancelled bracket" -> "Спортсмен уже включён в другую действующую пульку.";
                             case "Choose thirdPlaceMatch or set tournament default" -> "Выберите вариант определения бронзы.";
-                            case "Only an unstarted READY bracket can be changed at this stage" -> "Изменять позиции или отменять можно только пульку, в которой ещё не начинались бои.";
+                            case "Only an unstarted READY bracket can be changed at this stage" -> "Позиции спортсменов можно менять только до начала боёв.";
                             case "Category approval changed; cancel and redraw after approval", "Category revision changed; cancel and redraw" -> "Состав устарел. Отмените пульку, утвердите состав и повторите жеребьёвку.";
                             case "Two empty slots in one bout" -> "Обе позиции одной пары не могут быть свободными.";
                             case "Positions must contain exactly the original entries and BYEs" -> "Позиции должны содержать исходный состав и свободные места.";
@@ -286,6 +287,11 @@ public final class AuthClient {
                             case "Finish or cancel running match before moving bracket" -> "Сначала завершите или отмените активный бой.";
                             case "Queue changed or invalid; provide every current bracket ID exactly once" -> "Очередь изменилась. Обновите её перед перестановкой.";
                             case "Mat is disabled" -> "Доянг отключён.";
+                            case "Next match must be ready on this mat" -> "Следующим можно отметить только готовый бой этого доянга.";
+                            case "Mat already controlled; explicitly take control before changing bouts" -> "Доянг управляется другим сеансом. Повторно откройте бой и подтвердите переход управления.";
+                            case "Tul requires five flags and a winner","Tul requires five individual flags" -> "Для туль необходимо выставить пять флажков.";
+                            case "Provide valid judge votes for discipline" -> "Количество голосов не соответствует дисциплине.";
+                            case "Cancel dependent running attempt first" -> "Сначала отмените зависимый активный бой.";
                             case "Bracket is closed; reopen submitted bracket explicitly" -> "Пулька закрыта. Сданную пульку можно открыть только явным переоткрытием.";
                             case "Only a completed assigned bracket can be submitted" -> "Сдать можно только завершённую назначенную пульку.";
                             case "Record already exists" -> "Такая запись уже существует.";

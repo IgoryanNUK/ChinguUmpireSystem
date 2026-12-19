@@ -33,7 +33,7 @@ final class AccessManagementDialog extends VBox {
     private boolean disposed, editorOpen;
     private final TableView<Mat> mats=new TableView<>();
     private final TableView<Grant> grants=new TableView<>();
-    private final Button createMat=new Button("Добавить"),editMat=new Button("Изменить"),createCode=new Button("Создать код"),revokeCode=new Button("Отозвать"),refresh=new Button("Обновить");
+    private final Button createMat=new Button("Добавить"),editMat=new Button("Изменить"),deleteMat=new Button("Удалить"),createCode=new Button("Создать код"),revokeCode=new Button("Отозвать"),refresh=new Button("Обновить");
     private final Label status=new Label();
     private AccessSnapshot data;
     private boolean busy, fresh=true;
@@ -43,7 +43,7 @@ final class AccessManagementDialog extends VBox {
         this.busyChanged=busyChanged;this.onExpired=onExpired;
         getStyleClass().add("access-page");setSpacing(16);setPadding(new javafx.geometry.Insets(24));
         for(Button b:List.of(createMat,createCode))b.getStyleClass().add("primary-button");
-        for(Button b:List.of(editMat,revokeCode,refresh))b.getStyleClass().add("quiet-button");
+        for(Button b:List.of(editMat,deleteMat,revokeCode,refresh))b.getStyleClass().add("quiet-button");
         mats.getColumns().setAll(column("№",m->Integer.toString(m.number()),60),column("Доянг",Mat::name,260),
                 column("Состояние",m->m.enabled()?"Включён":"Отключён",145),column("Управление",m->m.controllerConnected()?"Активен":"Нет",135));
         grants.getColumns().setAll(column("Название",Grant::label,170),column("Роль",g->roleName(g.role()),140),
@@ -54,7 +54,7 @@ final class AccessManagementDialog extends VBox {
             table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);table.setMinHeight(120);table.setFixedCellSize(34);
         }
         mats.setPlaceholder(new Label("Нет доянгов"));grants.setPlaceholder(new Label("Нет кодов"));
-        VBox matContent=new VBox(12,new HBox(8,createMat,editMat),mats);
+        VBox matContent=new VBox(12,new HBox(8,createMat,editMat,deleteMat),mats);
         VBox codeContent=new VBox(12,new HBox(8,createCode,revokeCode),grants);
         VBox.setVgrow(mats,Priority.ALWAYS);VBox.setVgrow(grants,Priority.ALWAYS);
         Tab matTab=new Tab("Доянги",matContent);
@@ -65,10 +65,10 @@ final class AccessManagementDialog extends VBox {
         Region space=new Region();HBox.setHgrow(space,Priority.ALWAYS);
         HBox heading=new HBox(10,title,space,refresh);heading.setAlignment(Pos.CENTER_LEFT);
         VBox.setVgrow(tabs,Priority.ALWAYS);getChildren().setAll(heading,tabs,status);
-        for(Button b:List.of(createMat,editMat,createCode,revokeCode,refresh))b.getStyleClass().add("tournament-action");
+        for(Button b:List.of(createMat,editMat,deleteMat,createCode,revokeCode,refresh))b.getStyleClass().add("tournament-action");
         mats.getSelectionModel().selectedItemProperty().addListener((o,a,b)->actions());
         grants.getSelectionModel().selectedItemProperty().addListener((o,a,b)->actions());
-        createMat.setOnAction(e->editMat(null));editMat.setOnAction(e->editMat(mats.getSelectionModel().getSelectedItem()));
+        deleteMat.getStyleClass().add("destructive-action");deleteMat.setOnAction(e->deleteMat());createMat.setOnAction(e->editMat(null));editMat.setOnAction(e->editMat(mats.getSelectionModel().getSelectedItem()));
         createCode.setOnAction(e->newCode());revokeCode.setOnAction(e->revoke());refresh.setOnAction(e->reload());
         render(data);
     }
@@ -97,7 +97,7 @@ final class AccessManagementDialog extends VBox {
     }
     private void actions(){
         boolean disabled=busy||!fresh;Mat mat=mats.getSelectionModel().getSelectedItem();Grant grant=grants.getSelectionModel().getSelectedItem();
-        createMat.setDisable(disabled);editMat.setDisable(disabled||mat==null);createCode.setDisable(disabled);
+        createMat.setDisable(disabled);editMat.setDisable(disabled||mat==null);deleteMat.setDisable(disabled||mat==null);createCode.setDisable(disabled);
         revokeCode.setDisable(disabled||grant==null||grant.revokedAt()!=null);refresh.setDisable(busy);
 
     }
@@ -119,6 +119,10 @@ final class AccessManagementDialog extends VBox {
     }
     private void reload(){run(()->api.access(session,tournamentId),this::render,false);}
 
+    private void deleteMat(){Mat old=mats.getSelectionModel().getSelectedItem();if(old==null)return;
+        if(!confirm("Удалить доянг?",old.name()+" исчезнет из списка. Назначенные пульки вернутся в общий пул, коды доступа будут отозваны. Активный бой сначала нужно завершить.","Удалить"))return;
+        run(()->api.deleteMat(session,tournamentId,old.id()).thenCompose(v->api.access(session,tournamentId)),this::render,true);
+    }
     private void editMat(Mat old){
         Dialog<MatInput> editor=new Dialog<>();StyledDialogs.style(editor,this,dark.getAsBoolean());
         String title=old==null?"Новый доянг":"Изменить доянг";

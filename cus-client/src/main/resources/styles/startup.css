@@ -181,3 +181,19 @@
 .category-roster-person { -fx-padding: 5 7; }
 .draw-preview { -fx-padding: 14; }
 .draw-roster-row { -fx-padding: 8 10; -fx-background-color: -cus-alt; -fx-background-radius: 4; }
+
+/* A compact discipline board. Strong hierarchy without extra labels. */
+.discipline-section { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: -cus-text; -fx-padding: 7 0 1 2; }
+.category-rank { -fx-font-size: 16px; -fx-font-weight: bold; -fx-text-fill: -cus-text; }
+.category-weight { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -cus-text; }
+.athlete-rank { -fx-font-size: 12px; -fx-font-weight: bold; -fx-text-fill: -cus-text; -fx-padding: 2 6; -fx-background-color: -cus-surface; -fx-background-radius: 3; -fx-border-color: -cus-border; -fx-border-radius: 3; }
+.new-category-zone { -fx-border-color: -cus-border; -fx-border-style: dashed; -fx-border-radius: 5; -fx-cursor: hand; }
+.new-category-zone:hover, .drop-new-category .new-category-zone { -fx-border-color: -cus-accent; -fx-background-color: -cus-selected; }
+.nav-icon { -fx-stroke: -cus-text; -fx-fill: transparent; -fx-stroke-width: 1.65px; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.nav-selected .nav-icon, .ref-nav-active .nav-icon { -fx-stroke: -cus-accent; }
+.sidebar .compact-nav { -fx-padding: 9 5; -fx-min-height: 42; }
+.destructive-action { -fx-text-fill: -cus-warning; }
+.next-star { -fx-font-size: 20px; -fx-text-fill: -cus-muted; -fx-padding: 1 7; }
+.next-star.marked { -fx-text-fill: -cus-warning; }
+.fight-queue-current { -fx-background-color: -cus-selected; }
+.fight-queue-card { -fx-padding: 10 5; }

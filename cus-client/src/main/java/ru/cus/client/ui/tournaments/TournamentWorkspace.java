@@ -315,15 +315,19 @@ public final class TournamentWorkspace extends BorderPane {
             board.onMat(mat->{distributionState=board.viewState();showMat(UUID.fromString(mat.path("id").asText()),mat.path("name").asText());});
             if(distributionState!=null){board.restore(distributionState);distributionState=null;}
         }
-        if(categoryPage instanceof BracketsPage bp){setLeft(null);bp.navigation(bracket==null?null:()->showWorkflow(distributionNav,null),()->setLeft(getLeft()==null?workspaceSidebar:null));}
+        if(categoryPage instanceof BracketsPage bp){setLeft(workspaceSidebar);
+            bp.onFight(payload->{var h=payload.path("detail").path("bracket");UUID mat=UUID.fromString(h.path("matId").asText());showMat(mat,payload.path("matName").asText("Доянг"),payload);});
+        }
         setCenter(categoryPage);tournamentNav.getStyleClass().remove("nav-selected");accessButton.getStyleClass().remove("nav-selected");nav.getStyleClass().add("nav-selected");categoryPage.reload();
     }
-    private void showMat(UUID mat,String name){
+    private void showMat(UUID mat,String name){showMat(mat,name,null);}
+    private void showMat(UUID mat,String name,com.fasterxml.jackson.databind.JsonNode fight){
         if(busy||dialogOpen)return;Tournament t=snapshot==null?null:snapshot.active();if(t==null||!fresh||!leaveRegistry()||!leaveCategory())return;
         if(accessPage!=null){accessPage.dispose();accessPage=null;}
         var client=new CategoryClient(api,session,t.id());
         Consumer<Boolean> change=value->{busy=value;mutationInProgress=value&&categoryPage!=null&&categoryPage.hasPendingMutation();busyChanged.accept(value);actions();};
         categoryPage=new MatWorkspace(client,dark,change,expired,mat,name,"К распределению",()->showWorkflow(distributionNav,null));
+        if(fight!=null)((MatWorkspace)categoryPage).openAfterReload(fight);
         setLeft(null);setCenter(categoryPage);distributionNav.getStyleClass().add("nav-selected");categoryPage.reload();
     }
     private void configureAccess(){

@@ -38,12 +38,14 @@ public final class OfficialsWorkspace extends BorderPane {
             board.onMat(mat->{distributionState=board.viewState();showMat(id(mat),t(mat,"name"));});
             if(distributionState!=null){board.restore(distributionState);distributionState=null;}
         }
-        if(page instanceof BracketsPage bp){setLeft(null);bp.navigation(bracket==null?null:()->show("board",null),()->setLeft(getLeft()==null?nav:null));}
+        if(page instanceof BracketsPage bp){setLeft(nav);bp.onFight(payload->showMat(uuidFromHeader(payload),payload.path("matName").asText("Доянг"),payload));}
         setCenter(page);page.reload();
     }
-    private void showMat(UUID mat,String name){
+    private UUID uuidFromHeader(com.fasterxml.jackson.databind.JsonNode payload){return UUID.fromString(payload.path("detail").path("bracket").path("matId").asText());}
+    private void showMat(UUID mat,String name){showMat(mat,name,null);}
+    private void showMat(UUID mat,String name,com.fasterxml.jackson.databind.JsonNode fight){
         if(page!=null){if(!page.canLeave())return;page.dispose();}
-        page=new MatWorkspace(client,dark,busy,expired,mat,name,"К распределению",()->show("board",null));setLeft(null);setCenter(page);page.reload();
+        page=new MatWorkspace(client,dark,busy,expired,mat,name,"К распределению",()->show("board",null));if(fight!=null)((MatWorkspace)page).openAfterReload(fight);setLeft(null);setCenter(page);page.reload();
     }
     public boolean canLeave(){return page==null||page.canLeave();}
     public void poll(){if(page!=null)page.poll();}

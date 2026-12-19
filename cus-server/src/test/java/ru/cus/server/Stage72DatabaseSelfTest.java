@@ -42,9 +42,14 @@ public final class Stage72DatabaseSelfTest {
         var mat=mats.create(db,new MatInput("Mat 1",true));
         mats.assign(db,bracket,new Assignment(mat.id()),false);
         var m=v.matches().getFirst();
+        check(mats.nextMatch(db,mat.id(),new NextMatch(m.id())).nextMatchId().equals(m.id()),"next match selected");
+        check(mats.fights(db,date,mat.id()).fights().getFirst().match().id().equals(m.id()),"marked fight in queue");
         var attempt=matches.start(db,date,bracket,m.id(),new MatchService.StartInput(m.redEntryId(),m.blueEntryId(),new ObjectMapper().createObjectNode()));
         guarded(()->mats.recall(db,bracket));
-        matches.finish(db,bracket,m.id(),attempt.id(),new MatchService.FinishInput(Result.RED_WIN,3,1,Decision.JUDGES,true,null,List.of()));
+        guarded(()->mats.delete(db,mat.id()));
+        check(mats.queue(db,mat.id()).nextMatchId()==null,"start clears marked match");
+        matches.finish(db,bracket,m.id(),attempt.id(),new MatchService.FinishInput(Result.RED_WIN,5,0,Decision.JUDGES,true,null,flags(5)));
+        check(db.queryForObject("SELECT count(*) FROM judge_results WHERE attempt_id=?",Integer.class,attempt.id())==5,"tul flags stored");
         check(mats.recall(db,bracket).matId()==null,"recall complete");
         mats.assign(db,bracket,new Assignment(mat.id()),false);
         check(mats.submit(db,bracket).status()==Status.SUBMITTED,"submit");
@@ -55,17 +60,29 @@ public final class Stage72DatabaseSelfTest {
         check(reset.matches().getFirst().status()==BracketEngine.State.READY,"previous match ready again");
         var secondAttempt=matches.start(db,date,bracket,m.id(),new MatchService.StartInput(m.redEntryId(),m.blueEntryId(),new ObjectMapper().createObjectNode()));
         check(secondAttempt.attemptNumber()==2,"second attempt");
-        matches.finish(db,bracket,m.id(),secondAttempt.id(),new MatchService.FinishInput(Result.BLUE_WIN,1,3,Decision.JUDGES,true,null,List.of()));
+        matches.finish(db,bracket,m.id(),secondAttempt.id(),new MatchService.FinishInput(Result.BLUE_WIN,1,4,Decision.JUDGES,true,null,flags(1)));
         check(db.queryForObject("SELECT count(*) FROM result_invalidations WHERE attempt_id=?",Integer.class,attempt.id())==1,"old result preserved in history");
         check(brackets.get(db,date,bracket).matches().getFirst().acceptedAttemptId().equals(secondAttempt.id()),"new result accepted");
         check(mats.submit(db,bracket).status()==Status.SUBMITTED,"resubmit");
-        System.out.println("Stage72DatabaseSelfTest passed");
+        var repeated=matches.reset(db,date,bracket,m.id(),new MatchService.ResetInput(List.of(secondAttempt.id()),List.of(),"После сдачи"));
+        check(repeated.matches().getFirst().status()==BracketEngine.State.READY,"reset submitted directly");
+        mats.assign(db,bracket,new Assignment(mat.id()),false);
+        var thirdAttempt=matches.start(db,date,bracket,m.id(),new MatchService.StartInput(m.redEntryId(),m.blueEntryId(),new ObjectMapper().createObjectNode()));
+        check(brackets.cancel(db,date,bracket).bracket().status()==Status.CANCELLED,"cancel while running");
+        check(db.queryForObject("SELECT status::text FROM match_attempts WHERE id=?",String.class,thirdAttempt.id()).equals("CANCELLED"),"active attempt closed");
+        var replacement=brackets.draw(db,date,target,new DrawInput(false));
+        mats.assign(db,replacement.bracket().id(),new Assignment(mat.id()),false);
+        mats.delete(db,mat.id());
+        check(mats.list(db).isEmpty(),"deleted mat hidden");
+        check(brackets.get(db,date,replacement.bracket().id()).bracket().matId()==null,"mat deletion returns bracket");
+        System.out.println("Stage72DatabaseSelfTest passed (including 7.3 cases)");
     }
     private static UUID entry(RegistryService r,JdbcTemplate db,LocalDate date,UUID discipline,UUID club,String name,TechnicalRank rank){
         var a=r.saveAthlete(db,date,null,new AthleteInput(name,"Athlete",null,date.minusYears(10),Sex.MALE,rank,null,null,null,club,null,MedicalStatus.UNKNOWN,AthleteStatus.ACTIVE));
         return r.createEntry(db,new EntryInput(a.id(),discipline,EntryStatus.REGISTERED)).id();
     }
     private static int count(JdbcTemplate db,UUID id){return db.queryForObject("SELECT count(*) FROM categories WHERE id=?",Integer.class,id);}
+    private static List<MatchService.Judge> flags(int red){return java.util.stream.IntStream.rangeClosed(1,5).mapToObj(i->new MatchService.Judge(i,null,null,i<=red?MatchService.Vote.RED:MatchService.Vote.BLUE)).toList();}
     private static void guarded(Runnable f){try{f.run();throw new AssertionError("Operation must fail");}catch(ApiException expected){}}
     private static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
 }

@@ -101,3 +101,18 @@
 .sb-judge { -fx-padding: 3 14; }
 .scoreboard .sb-judge-number { -fx-font-size: 14px; }
 .scoreboard .sb-judge-separator { -fx-text-fill: #77778B; -fx-font-size: 24px; }
+
+.sb-brand-name { -fx-font-size: 40px; -fx-font-weight: bold; -fx-text-fill: #F7F7FA; }
+.sb-current-caption { -fx-font-size: 29px; -fx-font-weight: bold; -fx-text-fill: #F7F7FA; }
+.sb-tul-name { -fx-font-size: 36px; -fx-font-weight: bold; -fx-text-fill: #F7F7FA; }
+.sb-tul-club { -fx-font-size: 24px; -fx-text-fill: #E8E8F0; }
+.sb-next-caption { -fx-font-size: 19px; -fx-font-weight: bold; -fx-text-fill: #C4C4D0; }
+.sb-next-name { -fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #F7F7FA; }
+.sb-next-club { -fx-font-size: 15px; -fx-text-fill: #C4C4D0; }
+.sb-next { -fx-padding: 7 0 0 0; -fx-border-color: #363644 transparent transparent transparent; }
+.tul-flag { -fx-font-size: 22px; -fx-min-height: 47px; -fx-min-width: 90px; -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 5; -fx-border-radius: 5; }
+.tul-flag-blue { -fx-text-fill: -cus-blue-corner; }
+.tul-flag-red { -fx-text-fill: -cus-red-corner; }
+.tul-flag-blue:selected { -fx-background-color: -cus-blue-corner; -fx-border-color: -cus-blue-corner; -fx-text-fill: white; }
+.tul-flag-red:selected { -fx-background-color: -cus-red-corner; -fx-border-color: -cus-red-corner; -fx-text-fill: white; }
+.tul-votes { -fx-font-size: 32px; -fx-font-weight: bold; }

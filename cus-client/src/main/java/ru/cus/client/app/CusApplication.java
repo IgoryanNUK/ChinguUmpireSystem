@@ -9,6 +9,8 @@ import javafx.stage.Stage;
 import ru.cus.client.config.ClientSettings;
 import ru.cus.client.config.InstallationMode;
 import ru.cus.client.ui.startup.StartupController;
+import ru.cus.client.ui.BrandAssets;
+import ru.cus.client.ui.referee.ScoreboardWindow;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -37,7 +39,8 @@ public final class CusApplication extends Application {
         stage.setMinWidth(demo ? 980 : 560);
         stage.setMinHeight(demo ? 650 : 480);
         stage.setScene(scene);
-        stage.show();
+        BrandAssets.installIcon(stage);stage.show();
+        ScoreboardWindow.shared().open(stage,null);stage.setOnHidden(event->ScoreboardWindow.shared().close());
     }
 
     public static void main(String[] args) { launch(args); }

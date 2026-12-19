@@ -87,13 +87,14 @@ public final class Stage7DatabaseSelfTest {
         guarded(()->totals.rename(db,date,c10,new RenameInput("Danger")));
         guarded(()->totals.remove(db,date,c10));
         guarded(()->brackets.swap(db,date,rv.bracket().id(),new SwapInput(m.redEntryId(),m.blueEntryId())));
-        matchService.finish(db,rv.bracket().id(),m.id(),attempt.id(),new MatchService.FinishInput(Result.RED_WIN,3,1,Decision.JUDGES,true,null,List.of()));
+        matchService.finish(db,rv.bracket().id(),m.id(),attempt.id(),new MatchService.FinishInput(Result.RED_WIN,3,2,Decision.JUDGES,true,null,flags(3)));
         guarded(()->totals.remove(db,date,c10));
         AccessService.releaseIdleSeniorControl(db,mat.id(),UUID.randomUUID());check(mats.get(db,mat.id()).controllerConnected(),"never release another session");
         AccessService.releaseIdleSeniorControl(db,mat.id(),senior);check(!mats.get(db,mat.id()).controllerConnected(),"release automatically when idle");
         check(brackets.get(db,date,rv.bracket().id()).matches().getFirst().status()==BracketEngine.State.COMPLETED,"result preserved");
         System.out.println("Stage7DatabaseSelfTest passed (PostgreSQL 16)");
     }
+    private static List<MatchService.Judge> flags(int red){return java.util.stream.IntStream.rangeClosed(1,5).mapToObj(i->new MatchService.Judge(i,null,null,i<=red?MatchService.Vote.RED:MatchService.Vote.BLUE)).toList();}
     private static void guarded(Runnable f){try{f.run();throw new AssertionError("Operation must be rejected");}catch(ApiException expected){}}
     private static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
 }

@@ -4,8 +4,10 @@ import javafx.animation.AnimationTimer;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.*;
 import javafx.scene.Scene;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.layout.*;
+import ru.cus.client.ui.BrandAssets;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.text.Text;
 import javafx.stage.*;
@@ -13,7 +15,25 @@ import ru.cus.scoring.FightEngine.Snapshot;
 import java.util.Objects;
 
 /** Independent audience window. Titles scroll only when longer than their fixed viewport. */
-final class ScoreboardWindow {
+public final class ScoreboardWindow {
+    public record Prepared(String caption,String red,String blue,String redClub,String blueClub) {}
+    private static final ScoreboardWindow SHARED=new ScoreboardWindow();
+    public static ScoreboardWindow shared(){return SHARED;}
+    private enum Mode { IDLE, SPARRING, TUL }
+    private Mode mode=Mode.IDLE;
+    private Snapshot lastSnapshot;
+    private Prepared preparing,tul;
+    private VBox sparringContent,preparation;
+    private Label header;
+    private String matName="";
+    private String caption="";
+    public void mat(String name){matName=name==null?"":name;if(header!=null)header.setText(title());}
+    public void boutCaption(String value){caption=value==null?"":value;if(header!=null)header.setText(title());}
+    private String title(){return (matName.isBlank()?"Chingu Umpire System":matName)+(caption.isBlank()?"":"   ·   "+caption);}
+    public void prepare(Prepared next){if(Objects.equals(preparing,next))return;preparing=next;if(root!=null)render();}
+    public void idle(){if(mode==Mode.IDLE&&lastSnapshot==null&&tul==null)return;mode=Mode.IDLE;lastSnapshot=null;tul=null;caption="";if(root!=null)render();}
+    public void tul(Prepared current){mode=Mode.TUL;tul=current;lastSnapshot=null;if(root!=null)render();}
+
     private Stage stage;
     private VBox root;
     private Marquee redName, blueName, redClub, blueClub;
@@ -23,12 +43,15 @@ final class ScoreboardWindow {
     private final Label[] penalties = new Label[4];
     private AnimationTimer animation;
 
-    void open(Window owner, Snapshot s) {
-        if (stage != null && stage.isShowing()) { update(s); return; }
+    public void open(Window owner, Snapshot s) {
+        if(s!=null){lastSnapshot=s;mode=Mode.SPARRING;}
+        if (stage != null && stage.isShowing()) {if(s!=null)update(s);else render();return;}
+
         root = new VBox(12); root.getStyleClass().addAll("scoreboard", "dark");
         root.setPadding(new Insets(20));
-        Label header = new Label("CUS  /  Ковёр 1"); header.getStyleClass().add("sb-header");
-        root.getChildren().add(header);
+        sparringContent=new VBox(12);sparringContent.setMinSize(0,0);
+        header = new Label(title()); header.getStyleClass().add("sb-header");
+        sparringContent.getChildren().add(header);
         redName = new Marquee("sb-name", 40); blueName = new Marquee("sb-name", 40);
         redClub = new Marquee("sb-club", 26); blueClub = new Marquee("sb-club", 26);
         redScore = big("sb-total", "sb-red"); blueScore = big("sb-total", "sb-blue");
@@ -44,7 +67,7 @@ final class ScoreboardWindow {
         VBox clock = new VBox(4,phase,time,result); clock.setAlignment(Pos.CENTER);clock.setMinWidth(0);
         for(Label l:new Label[]{redScore,blueScore,time,phase,result}){l.setMinSize(0,0);l.setMaxWidth(Double.MAX_VALUE);l.setWrapText(false);}
         hero.add(b,0,1); hero.add(clock,1,0,1,2); hero.add(r,2,1);
-        VBox.setVgrow(hero, Priority.ALWAYS); root.getChildren().add(hero);
+        VBox.setVgrow(hero, Priority.ALWAYS); sparringContent.getChildren().add(hero);
         redScore.styleProperty().bind(Bindings.createStringBinding(()->"-fx-font-size: "+Math.max(58,Math.min(hero.getHeight()*.49,hero.getWidth()*.15))+"px;",hero.heightProperty(),hero.widthProperty()));
         blueScore.styleProperty().bind(redScore.styleProperty());
         time.styleProperty().bind(Bindings.createStringBinding(()->"-fx-font-size: "+Math.max(32,Math.min(hero.getHeight()*.21,hero.getWidth()*.085))+"px;",hero.heightProperty(),hero.widthProperty()));
@@ -57,7 +80,7 @@ final class ScoreboardWindow {
             Label caption=big("sb-pen-label");caption.setText(i==0?"Замечания":"Предупреждения");
             pen.addRow(i,penalties[i*2+1],caption,penalties[i*2]);
         }
-        root.getChildren().add(pen);
+        sparringContent.getChildren().add(pen);
         GridPane topJudges = judgeRow(), bottomJudges = judgeRow();
         for(int i=0;i<4;i++) {
             judge[i][0]=big("sb-judge-score","sb-red"); judge[i][1]=big("sb-judge-score","sb-blue");
@@ -70,17 +93,19 @@ final class ScoreboardWindow {
             (i<2?topJudges:bottomJudges).add(card,(i==0||i==3)?1:0,0);
             GridPane.setHalignment(card,HPos.CENTER);
         }
-        root.getChildren().add(1,topJudges);root.getChildren().add(bottomJudges);
+        sparringContent.getChildren().add(1,topJudges);sparringContent.getChildren().add(bottomJudges);
         Scene scene = new Scene(root,1100,720);
         for(String css : new String[]{"theme.css","components.css","referee.css"}) scene.getStylesheets().add(Objects.requireNonNull(getClass().getResource("/styles/"+css)).toExternalForm());
-        stage=new Stage(); if(owner!=null)stage.initOwner(owner); stage.setTitle("CUS — Табло"); stage.setScene(scene);stage.setMinWidth(720);stage.setMinHeight(500);
+        stage=new Stage(); stage.setTitle("Chingu Umpire System — Табло");BrandAssets.installIcon(stage); stage.setScene(scene);stage.setMinWidth(720);stage.setMinHeight(500);
         Screen main = owner==null?Screen.getPrimary():Screen.getScreensForRectangle(owner.getX(),owner.getY(),Math.max(1,owner.getWidth()),Math.max(1,owner.getHeight())).stream().findFirst().orElse(Screen.getPrimary());
         Screen external=Screen.getScreens().stream().filter(screen->!screen.equals(main)).findFirst().orElse(null);
         if(external!=null){Rectangle2D bounds=external.getBounds();stage.setX(bounds.getMinX()+20);stage.setY(bounds.getMinY()+20);stage.setWidth(bounds.getWidth()-40);stage.setHeight(bounds.getHeight()-40);}
         stage.setFullScreenExitHint("");
         scene.setOnKeyPressed(e->{if(e.getCode()==javafx.scene.input.KeyCode.F11){stage.setFullScreen(!stage.isFullScreen());e.consume();}});
         animation=new AnimationTimer(){@Override public void handle(long now){redName.animate(now);blueName.animate(now);redClub.animate(now);blueClub.animate(now);}};
-        stage.setOnHidden(e->animation.stop()); update(s); stage.show(); if(external!=null)stage.setFullScreen(true); animation.start();
+        stage.setOnHidden(e->animation.stop());render();if(lastSnapshot!=null)update(lastSnapshot);stage.show();if(external!=null)stage.setFullScreen(true);animation.start();
+        // On one display do not cover the operator's main window at launch.
+        if(external==null&&owner!=null){if(owner instanceof Stage operator)operator.toFront();owner.requestFocus();}
     }
     private GridPane judgeRow(){
         GridPane row=new GridPane();row.setHgap(12);
@@ -89,8 +114,10 @@ final class ScoreboardWindow {
     }
     private VBox titles(Marquee a, Marquee b, String style){VBox v=new VBox(0,a,b);v.setAlignment(Pos.CENTER);v.getStyleClass().addAll("sb-titles",style);v.setMinWidth(0);return v;}
     private static Label big(String... styles){Label l=new Label();l.getStyleClass().addAll(styles);l.setAlignment(Pos.CENTER);return l;}
-    void update(Snapshot s){
-        if(stage==null||s==null||root==null)return;
+    public void update(Snapshot s){
+        if(s==null)return;lastSnapshot=s;
+        if(mode!=Mode.SPARRING){mode=Mode.SPARRING;if(root!=null)render();}
+        if(stage==null||root==null)return;
         redName.setText(s.red().name());blueName.setText(s.blue().name());redClub.setText(s.red().club());blueClub.setText(s.blue().club());
         redScore.setText(""+s.redVotes());blueScore.setText(""+s.blueVotes());time.setText(RefereeView.format(s.remaining()));phase.setText(RefereeView.phase(s));
         result.setText(s.finished()?RefereeView.resultText(s):(!s.running()&&s.started()&&s.remaining()>0?"Пауза":""));
@@ -99,7 +126,28 @@ final class ScoreboardWindow {
             lead(judgeCards[i],"sb-lead-red",j.red()>j.blue());lead(judgeCards[i],"sb-lead-blue",j.blue()>j.red());}
     }
     private static void lead(VBox card,String css,boolean active){if(active&&!card.getStyleClass().contains(css))card.getStyleClass().add(css);else if(!active)card.getStyleClass().remove(css);}
-    void close(){if(stage!=null)stage.close();}
+    public void close(){if(stage!=null)stage.close();}
+    private void render(){
+        if(root==null)return;
+        header.setText(title());
+        Node main;
+        if(mode==Mode.SPARRING)main=sparringContent;
+        else if(mode==Mode.TUL&&tul!=null){VBox content=new VBox(18);content.setAlignment(Pos.CENTER);content.getChildren().addAll(bigText(tul.caption(),"sb-current-caption"),fighters(tul,true));VBox.setVgrow(content.getChildren().getLast(),Priority.ALWAYS);main=content;}
+        else if(preparing!=null){VBox content=new VBox(25,bigText("Готовятся","sb-current-caption"),bigText(preparing.caption(),"sb-next-caption"),fighters(preparing,true));content.setAlignment(Pos.CENTER);VBox.setVgrow(content.getChildren().getLast(),Priority.ALWAYS);main=content;}
+        else {VBox brand=new VBox(18,BrandAssets.mark(150),bigText("Chingu Umpire System","sb-brand-name"));brand.setAlignment(Pos.CENTER);main=brand;}
+        if(main instanceof Region region){region.setMinSize(0,0);region.setMaxSize(Double.MAX_VALUE,Double.MAX_VALUE);}
+        VBox.setVgrow(main,Priority.ALWAYS);root.getChildren().setAll(main);
+        if(mode!=Mode.IDLE&&preparing!=null){preparation=new VBox(6,bigText("Готовятся · "+preparing.caption(),"sb-next-caption"),fighters(preparing,false));preparation.getStyleClass().add("sb-next");root.getChildren().add(preparation);}
+    }
+    private static Label bigText(String value,String css){Label l=new Label(value);l.getStyleClass().add(css);l.setWrapText(true);l.setMaxWidth(Double.MAX_VALUE);l.setAlignment(Pos.CENTER);return l;}
+    private static HBox fighters(Prepared p,boolean large){
+        VBox blue=athleteCard(p.blue(),p.blueClub(),"sb-blue-card",large),red=athleteCard(p.red(),p.redClub(),"sb-red-card",large);
+        HBox line=new HBox(14,blue,red);line.setAlignment(Pos.CENTER);for(VBox v:new VBox[]{blue,red}){HBox.setHgrow(v,Priority.ALWAYS);v.setMaxSize(Double.MAX_VALUE,Double.MAX_VALUE);v.setMinWidth(0);v.prefWidthProperty().bind(line.widthProperty().divide(2).subtract(7));}return line;
+    }
+    private static VBox athleteCard(String name,String club,String css,boolean large){
+        Label athlete=bigText(name,large?"sb-tul-name":"sb-next-name"),team=bigText(club,large?"sb-tul-club":"sb-next-club");
+        VBox box=new VBox(6,athlete,team);box.setAlignment(Pos.CENTER);box.setPadding(new Insets(large?25:8));box.getStyleClass().addAll("sb-corner",css);return box;
+    }
     private static final class Marquee extends Pane {
         private final Text first=new Text(), second=new Text(); private long origin;
         Marquee(String style,double height){

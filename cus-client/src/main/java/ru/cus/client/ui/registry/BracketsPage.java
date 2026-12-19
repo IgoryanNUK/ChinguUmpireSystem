@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.scene.input.*;
 import ru.cus.client.api.CategoryClient;
 import java.util.*;
 import java.util.function.*;
@@ -51,11 +52,23 @@ public final class BracketsPage extends CategoryPage {
     }
     public void navigation(Runnable back,Runnable toggle){
         if(back!=null)top.getChildren().addFirst(button("← К распределению",false,back));
-        if(toggle!=null)top.getChildren().addFirst(button("Меню",false,toggle));
+        // The regular sidebar remains accessible in this view.
     }
     public void onFight(Consumer<JsonNode> action){fightAction=action;}
     public void selectBracket(UUID bracket){lastKey=bracket;render();}
-    private void beginFight(JsonNode match){if(fightAction!=null&&view!=null&&canLeave()){var payload=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();payload.set("detail",view);payload.set("match",match);fightAction.accept(payload);}}
+    private void beginFight(JsonNode match){
+        if(fightAction==null||view==null||!canLeave())return;var h=view.path("bracket");if(List.of("SUBMITTED","CANCELLED").contains(t(h,"status"))||"READY".equals(t(h,"status"))&&!h.path("currentRevision").asBoolean())return;UUID bracket=id(h),mid=id(match);
+        if(!arbiter&&t(h,"matId").isBlank()){
+            var enabled=mats.stream().filter(m->m.path("enabled").asBoolean()).toList();if(enabled.isEmpty()){message("Сначала добавьте доянг.");return;}
+            Form form=new Form();var choice=combo(enabled,m->t(m,"name"),enabled.getFirst());form.add("Доянг",choice);
+            JsonNode mat=modal("Провести бой на доянге",form,choice::getValue);
+            if(mat!=null)run(()->api.assignMat(bracket,id(mat)).thenCompose(v->api.bracket(bracket)),v->v.path("matches").forEach(m->{if(id(m).equals(mid))sendFight(v,m);}),true);
+            return;
+        }
+        sendFight(view,match);
+    }
+    private void sendFight(JsonNode detail,JsonNode match){var payload=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();payload.set("detail",detail);payload.set("match",match);payload.put("matName",matName(detail.path("bracket")));fightAction.accept(payload);}
+
     private String entryTitle(Entry e){
         if(!e.pending())return t(e.header(),"categoryName");
         String code=disciplines.stream().filter(d->t(d,"id").equals(discipline(e))).map(d->t(d,"code")).findFirst().orElse("");
@@ -67,15 +80,18 @@ public final class BracketsPage extends CategoryPage {
         String info=e.pending()?e.category().path("members").size()+" чел.":format(e.header())+(t(e.header(),"matId").isBlank()?"":" · "+matName(e.header()));
         VBox tile=new VBox(4,row(heading,status),label(info,"muted"));tile.setMinWidth(0);tile.setMinHeight(Region.USE_PREF_SIZE);
         if(arbiter){
-            MenuItem up=new MenuItem("Выше в очереди"),down=new MenuItem("Ниже в очереди");
-            int index=all.indexOf(e);up.setDisable(index<=0);down.setDisable(index<0||index>=all.size()-1);
-            up.setOnAction(a->moveQueue(e,-1));down.setOnAction(a->moveQueue(e,1));
-            ContextMenu menu=new ContextMenu(up,down);
-            tile.setOnContextMenuRequested(a->{if(fresh&&!busy){menu.show(tile,a.getScreenX(),a.getScreenY());a.consume();}});
-            Button more=new Button("⋯");more.getStyleClass().addAll("quiet-button","bracket-mini");more.setTooltip(new Tooltip("Изменить очередность"));more.setOnAction(a->{if(fresh&&!busy)menu.show(more,javafx.geometry.Side.BOTTOM,0,0);});
-            var first=tile.getChildren().removeFirst();if(first instanceof Label l){l.setMinWidth(0);HBox.setHgrow(l,Priority.ALWAYS);}tile.getChildren().addFirst(row(first,more));
+            tile.setOnDragDetected(event->{if(!fresh||busy)return;var db=tile.startDragAndDrop(TransferMode.MOVE);var content=new ClipboardContent();content.putString("bracket:"+e.key());db.setContent(content);event.consume();});
+            tile.setOnDragOver(event->{String v=event.getDragboard().getString();if(fresh&&!busy&&v!=null&&v.startsWith("bracket:")&&!v.equals("bracket:"+e.key())){event.acceptTransferModes(TransferMode.MOVE);if(!tile.getStyleClass().contains("drop-target"))tile.getStyleClass().add("drop-target");}event.consume();});
+            tile.setOnDragExited(event->tile.getStyleClass().remove("drop-target"));
+            tile.setOnDragDropped(event->{String v=event.getDragboard().getString();boolean ok=v!=null&&v.startsWith("bracket:")&&!v.equals("bracket:"+e.key());tile.getStyleClass().remove("drop-target");event.setDropCompleted(ok);event.consume();boolean after=tile.sceneToLocal(event.getSceneX(),event.getSceneY()).getY()>tile.getHeight()/2;if(ok)javafx.application.Platform.runLater(()->moveBefore(UUID.fromString(v.substring(8)),e.key(),after));});
+            Tooltip.install(tile,new Tooltip("Перетащите пульку, чтобы поменять порядок"));
         }
         return tile;}
+    private void moveBefore(UUID source,UUID target,boolean after){
+        if(!arbiter||busy||!fresh||!discard())return;var ids=new ArrayList<>(all.stream().map(Entry::key).toList());
+        if(!ids.remove(source)||!ids.contains(target))return;
+        ids.add(ids.indexOf(target)+(after?1:0),source);run(()->api.queue(matId,ids),v->{all=CategoryClient.nodes(v.path("brackets")).stream().map(b->new Entry(b,null)).toList();render();},true);
+    }
     private void moveQueue(Entry e,int delta){
         if(!arbiter||busy||!fresh||!discard())return;
         var ids=new ArrayList<>(all.stream().map(Entry::key).toList());int i=ids.indexOf(e.key()),j=i+delta;
@@ -142,9 +158,22 @@ public final class BracketsPage extends CategoryPage {
         VBox roster=new VBox(5);c.path("members").forEach(m->{var a=m.path("athlete");Label name=wrap(fio(a),"work-item-title");VBox person=new VBox(2,name,wrap(t(a,"clubName")+" · "+t(a,"coachName"),"muted"));person.setMinWidth(0);HBox.setHgrow(person,Priority.ALWAYS);Label rank=label(ru.cus.client.registry.RegistrationFields.rankLabel(t(a,"technicalRank")),"muted");HBox line=row(person,rank);line.getStyleClass().add("draw-roster-row");roster.getChildren().add(line);});
         ScrollPane list=scroll(roster);list.setMinSize(0,0);VBox.setVgrow(list,Priority.ALWAYS);detail.setSpacing(10);detail.getChildren().setAll(header,label("Участники","work-item-title"),list);
     }
+    private void changeBout(JsonNode h,Supplier<CompletableFuture<JsonNode>> request){
+        UUID mat=uuid(h,"matId");
+        if(mat==null||api.role()==ru.cus.client.api.AuthClient.Role.ARBITER){run(request,v->reload(),true);return;}
+        run(()->api.mat(mat),m->{
+            boolean connected=m.path("controllerConnected").asBoolean();
+            if(connected&&!ask("Управление доянгом","На доянге есть управляющий сеанс. Продолжение может завершить сеанс другого арбитра.","Продолжить"))return;
+            run(()->(connected?api.takeMatControl(mat):CompletableFuture.completedFuture(null)).thenCompose(v->request.get()),v->reload(),true);
+        },false);
+    }
     private void resetFight(JsonNode match){
         if(view==null||!canRepeat(match)||!discard())return;
         UUID bracket=id(view.path("bracket")),mid=id(match);
+        if("IN_PROGRESS".equals(t(match,"status"))){
+            if(!ask("Начать бой заново?","Текущая попытка будет отменена. Старая попытка останется в истории.","Начать заново"))return;
+            changeBout(view.path("bracket"),()->api.attempts(bracket,mid).thenCompose(a->a.stream().filter(x->"IN_PROGRESS".equals(t(x,"status"))).findFirst().map(x->api.cancelAttempt(bracket,mid,id(x))).orElseGet(()->CompletableFuture.failedFuture(new IllegalStateException("Бой уже изменился")))));return;
+        }
         run(()->api.resetPreview(bracket,mid),preview->{
             if(preview.path("runningBlocked").asBoolean()){message("Сначала завершите или отмените зависимый активный бой.");return;}
             var impacts=CategoryClient.nodes(preview.path("affected"));
@@ -152,7 +181,27 @@ public final class BracketsPage extends CategoryPage {
             List<UUID> retired=impacts.stream().filter(i->i.path("retire").asBoolean()).map(i->uuid(i,"matchId")).toList();
             String affected=impacts.stream().filter(i->!t(i,"acceptedAttemptId").isBlank()||i.path("retire").asBoolean()).map(i->"№"+t(i,"number")).distinct().collect(java.util.stream.Collectors.joining(", "));
             if(!ask("Повторить бой №"+t(match,"number")+"?","Будут пересчитаны затронутые бои: "+affected+". Прежние результаты останутся в истории, но не будут учитываться в зачёте.","Повторить"))return;
-            run(()->api.resetFight(bracket,mid,accepted,retired),v->reload(),true);
+            changeBout(view.path("bracket"),()->api.resetFight(bracket,mid,accepted,retired));
+        },false);
+    }
+    private void correctResult(JsonNode match){
+        if(view==null||!canCorrect(match)||!discard())return;
+        var h=view.path("bracket");UUID bracket=id(h),mid=id(match);
+        run(()->api.resetPreview(bracket,mid),preview->{
+            if(preview.path("runningBlocked").asBoolean()){message("Сначала отмените зависимый активный бой.");return;}
+            var impacts=CategoryClient.nodes(preview.path("affected"));List<UUID> accepted=impacts.stream().map(i->uuid(i,"acceptedAttemptId")).filter(Objects::nonNull).toList();List<UUID> retired=impacts.stream().filter(i->i.path("retire").asBoolean()).map(i->uuid(i,"matchId")).toList();
+            var people=athletes(view);var result=match.path("result");boolean tul=t(h,"categoryName").startsWith("Туль");
+            int max=tul?5:4;boolean fought=result.path("fought").asBoolean(true);Form f=new Form();
+            var outcomes=new ArrayList<>(List.of("RED_WIN","BLUE_WIN"));if("ROUND".equals(t(h,"format"))&&!tul&&fought)outcomes.add("DRAW");
+            var winner=combo(outcomes,v->switch(v){case "RED_WIN"->"Красный · "+corner(match,"red",people);case "BLUE_WIN"->"Синий · "+corner(match,"blue",people);default->"Ничья";},outcomes.contains(t(result,"outcome"))?t(result,"outcome"):outcomes.getFirst());
+            Spinner<Integer> red=new Spinner<>(0,max,result.path("redScore").asInt()),blue=new Spinner<>(0,max,result.path("blueScore").asInt());
+            f.add("Победитель",winner);if(fought){f.add("Голоса красного",red);f.add("Голоса синего",blue);}
+            f.add("Последствия",wrap("Затронутые результаты: "+accepted.size()+". Старые попытки сохранятся в истории.","work-warning"));
+            Map<String,Object> value=modal("Исправить результат боя №"+t(match,"number"),f,()->{
+                if(fought&&red.getValue()+blue.getValue()>max)throw new IllegalArgumentException("Сумма голосов не может превышать "+max+".");
+                Map<String,Object> fields=new LinkedHashMap<>();fields.put("outcome",winner.getValue());fields.put("redScore",fought?red.getValue():null);fields.put("blueScore",fought?blue.getValue():null);fields.put("decisionType",fought?"MANUAL_DECISION":t(result,"decisionType"));fields.put("fought",fought);fields.put("comment","Ручное исправление результата");fields.put("judges",List.of());return fields;
+            });
+            if(value!=null)changeBout(h,()->api.correctFight(bracket,mid,accepted,retired,value));
         },false);
     }
     private void chooseMat(JsonNode h,boolean reopen){
@@ -168,15 +217,16 @@ public final class BracketsPage extends CategoryPage {
         Label info=label(format(h)+" · "+matName(h),"muted");info.setMinWidth(0);
         Editor editor=new Editor(mutable?(a,b)->run(()->api.swap(bracket,a,b),v->{view=v;showBracket();},true):null,
             mutable?match->run(()->api.corners(bracket,match),v->{view=v;showBracket();},true):null,
-            fightAction==null?null:this::beginFight,canRepeatBracket(h)?this::resetFight:null);
+            fightAction==null||"CANCELLED".equals(t(h,"status"))||"SUBMITTED".equals(t(h,"status"))?null:this::beginFight,canRepeatBracket(h)?this::resetFight:null,canRepeatBracket(h)?this::correctResult:null);
         Tab graph=new Tab(t(h,"format").equals("ROUND")?"Круговая система":"Сетка");graph.setContent(t(h,"format").equals("ROUND")?round(view,results,editor):olympic(view,editor,graphViewport));
         Tab order=new Tab("Порядок боёв");order.setContent(order(bracket,reorder));
         TabPane tabs=new TabPane(graph,order);currentTabs=tabs;tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);tabs.setMinSize(0,0);VBox.setVgrow(tabs,Priority.ALWAYS);
         if(orderSelected)tabs.getSelectionModel().select(order);
         tabs.getSelectionModel().selectedItemProperty().addListener((o,a,b)->orderSelected=b==order);
-        MenuButton menu=new MenuButton("Действия");menu.getStyleClass().add("quiet-button");
-        MenuItem cancel=new MenuItem("Отменить пульку…");cancel.setOnAction(e->{if(ask("Отменить пульку №"+t(h,"number")+"?","Номер останется в истории. Повторная жеребьёвка создаст новый номер.","Отменить"))run(()->api.cancel(bracket),v->reload(),true);});
-        cancel.setDisable(!t(h,"status").equals("READY")||arbiter);menu.getItems().add(cancel);menu.setVisible(!arbiter);menu.setManaged(!arbiter);
+        Button cancel=button("Удалить пульку",false,()->{
+            if(!discard())return;
+            if(ask("Удалить пульку №"+t(h,"number")+"?","Пулька исчезнет из рабочих списков. Все её принятые результаты будут аннулированы, активная попытка — отменена. История сохранится.","Удалить"))run(()->api.cancel(bracket),v->reload(),true);
+        });cancel.getStyleClass().add("destructive-action");cancel.setVisible(!arbiter&&!"CANCELLED".equals(t(h,"status")));cancel.setManaged(cancel.isVisible());
         String status=t(h,"status");boolean assigned=!t(h,"matId").isBlank(),active=CategoryClient.nodes(view.path("matches")).stream().anyMatch(m->"IN_PROGRESS".equals(t(m,"status")));
         Button returnButton=button(status.equals("SUBMITTED")?"Вернуть на доянг…":assigned?"Отозвать с доянга":"Назначить на доянг…",false,()->{
             if(!discard())return;
@@ -189,21 +239,30 @@ public final class BracketsPage extends CategoryPage {
         if(active)returnButton.setTooltip(new Tooltip("Сначала завершите или отмените активный бой"));
         Button submit=button("Сдать пульку",true,()->{if(ask("Сдать пульку?","Пулька исчезнет из очереди доянга.","Сдать"))run(()->api.submit(bracket),v->reload(),true);});
         submit.setVisible(t(h,"status").equals("COMPLETED")&&arbiter);submit.setManaged(submit.isVisible());
-        header.setMaxWidth(430);FlowPane bar=new FlowPane(9,4,header,WorkflowStatus.bracket(h),info,returnButton,menu,submit);bar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        header.setMaxWidth(430);FlowPane bar=new FlowPane(9,4,header,WorkflowStatus.bracket(h),info,returnButton,cancel,submit);bar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         detail.setSpacing(3);detail.getChildren().setAll(bar,tabs);
+        if(results.path("unresolvedTies").size()>0&&canRepeatBracket(h)&&CategoryClient.nodes(view.path("matches")).stream().noneMatch(m->List.of("READY","WAITING","IN_PROGRESS").contains(t(m,"status")))){Button tie=button("Доп. бои",true,()->run(()->api.tiebreak(bracket),v->reload(),true));bar.getChildren().add(tie);}
         if(results.path("places").size()>0){var a=athletes(view);MenuButton medals=new MenuButton("Места");results.path("places").forEach(p->medals.getItems().add(new MenuItem(t(p,"place")+" место · "+athlete(a,t(p,"entryId")))));bar.getChildren().add(medals);}
     }
-    private boolean canRepeatBracket(JsonNode h){return !List.of("SUBMITTED","CANCELLED").contains(t(h,"status"));}
+    private boolean canRepeatBracket(JsonNode h){return !"CANCELLED".equals(t(h,"status"));}
     private Node order(UUID bracket,boolean editable){
         List<JsonNode> all=CategoryClient.nodes(view.path("matches")).stream().sorted(Comparator.comparingInt(m->m.path("executionOrder").asInt())).toList();var a=athletes(view);
-        ListView<JsonNode> list=list(m->item("Бой №"+t(m,"number")+" · "+state(t(m,"status")),corner(m,"red",a)+" — "+corner(m,"blue",a)));list.getItems().setAll(all.stream().filter(m->!List.of("BYE","CANCELLED").contains(t(m,"status"))).toList());
-        Button save=button("Сохранить порядок",true,()->run(()->api.order(bracket,orderedNumbers(all,list.getItems())),v->{view=v;draftDirty=false;showBracket();},true));save.setDisable(true);
-        java.util.function.IntConsumer step=d->{int i=list.getSelectionModel().getSelectedIndex(),j=i+d;if(i<0||j<0||j>=list.getItems().size())return;Collections.swap(list.getItems(),i,j);list.getSelectionModel().select(j);markDraft();save.setDisable(false);};
-        Button up=button("Выше",false,()->step.accept(-1)),down=button("Ниже",false,()->step.accept(1));up.setDisable(!editable);down.setDisable(!editable);
+        ListView<JsonNode> list=list(m->{Label title=label("Бой №"+t(m,"number"),"work-item-title");return new VBox(4,row(title,WorkflowStatus.match(m)),wrap(corner(m,"red",a)+" — "+corner(m,"blue",a),"muted"));});
+        list.getItems().setAll(all.stream().filter(m->!List.of("BYE","CANCELLED").contains(t(m,"status"))).toList());
+        java.util.function.BiConsumer<JsonNode,JsonNode> move=(source,target)->{
+            if(!editable||source==null||target==null||source.equals(target)||busy)return;var visible=new ArrayList<>(list.getItems());int from=visible.indexOf(source),to=visible.indexOf(target);if(from<0||to<0)return;visible.remove(from);visible.add(to,source);
+            run(()->api.order(bracket,orderedNumbers(all,visible)),v->{view=v;showBracket();},true);
+        };
+        list.setOnDragDetected(e->{var m=list.getSelectionModel().getSelectedItem();if(!editable||m==null||busy)return;var content=new ClipboardContent();content.putString("match:"+id(m));list.startDragAndDrop(TransferMode.MOVE).setContent(content);e.consume();});
+        list.setOnDragOver(e->{if(editable&&e.getDragboard().hasString()&&e.getDragboard().getString().startsWith("match:"))e.acceptTransferModes(TransferMode.MOVE);e.consume();});
+        list.setOnDragDropped(e->{String payload=e.getDragboard().getString();JsonNode source=payload==null?null:list.getItems().stream().filter(m->payload.equals("match:"+id(m))).findFirst().orElse(null);Node target=e.getPickResult().getIntersectedNode();while(target!=null&&!(target instanceof ListCell<?>))target=target.getParent();
+            JsonNode dest=target instanceof ListCell<?> cell&&cell.getItem() instanceof JsonNode m?m:null;boolean ok=source!=null&&dest!=null&&!source.equals(dest);e.setDropCompleted(ok);e.consume();if(ok)javafx.application.Platform.runLater(()->move.accept(source,dest));});
+        list.setOnKeyPressed(e->{if(e.isAltDown()&&(e.getCode()==KeyCode.UP||e.getCode()==KeyCode.DOWN)){int i=list.getSelectionModel().getSelectedIndex(),j=i+(e.getCode()==KeyCode.UP?-1:1);if(i>=0&&j>=0&&j<list.getItems().size())move.accept(list.getItems().get(i),list.getItems().get(j));e.consume();}});
         if(fightAction!=null){list.setOnMouseClicked(e->{if(e.getClickCount()==2){var m=list.getSelectionModel().getSelectedItem();if(m!=null&&List.of("READY","IN_PROGRESS").contains(t(m,"status")))beginFight(m);}});}
-        Button repeat=button("Повторить бой",false,()->resetFight(list.getSelectionModel().getSelectedItem()));repeat.setDisable(true);
-        list.getSelectionModel().selectedItemProperty().addListener((o,x,y)->repeat.setDisable(!canRepeatBracket(view.path("bracket"))||!canRepeat(y)));
-        VBox layout=new VBox(6,list,new FlowPane(6,5,up,down,repeat,button("Отмена",false,()->{draftDirty=false;showBracket();}),save));VBox.setVgrow(list,Priority.ALWAYS);return layout;
+        Button repeat=button("↻ Повторить",false,()->resetFight(list.getSelectionModel().getSelectedItem()));repeat.setDisable(true);
+        Button correct=button("Изменить результат",false,()->correctResult(list.getSelectionModel().getSelectedItem()));correct.setDisable(true);
+        list.getSelectionModel().selectedItemProperty().addListener((o,x,y)->{repeat.setDisable(!canRepeatBracket(view.path("bracket"))||!canRepeat(y));correct.setDisable(!canRepeatBracket(view.path("bracket"))||!canCorrect(y));});
+        VBox layout=new VBox(6,list,new FlowPane(6,5,repeat,correct));VBox.setVgrow(list,Priority.ALWAYS);return layout;
     }
     static List<Integer> orderedNumbers(List<JsonNode> all,List<JsonNode> visible){
         var it=visible.iterator();return all.stream().map(m->List.of("BYE","CANCELLED").contains(t(m,"status"))?m:it.next()).map(m->m.path("number").asInt()).toList();

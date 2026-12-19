@@ -40,9 +40,9 @@ public final class RegistryPage extends VBox {
         getChildren().addAll(row(title,space(),refresh,importButton),body,message);VBox.setVgrow(body,Priority.ALWAYS);
         search.setPromptText("Поиск по ФИО, клубу, тренеру");search.setPrefWidth(290);HBox.setHgrow(search,Priority.ALWAYS);
         clubFilter.setPrefWidth(200);clubFilter.setMaxWidth(230);
-        setup(Resource.ATHLETES,"Реестр",List.of(col("ФИО",245,RegistryUi::fio),col("Туль",160,n->discipline(n,"TUL")),col("Массоги",175,n->discipline(n,"SPARRING")),col("Клуб",145,n->t(n,"clubName")),col("Тренер",165,n->t(n,"coachName")),
+        setup(Resource.ATHLETES,"Реестр",List.of(col("ФИ",220,RegistryUi::fio),col("Клуб",145,n->t(n,"clubName")),col("Тренер",165,n->t(n,"coachName")),
             col("Возраст",82,n->t(n,"age")),col("Гып / дан",95,n->rankLabel(t(n,"technicalRank"))),col("Вес, кг",90,n->t(n,"declaredWeight")),
-            col("Дата рождения",110,n->dateLabel(t(n,"birthDate"))),col("Пол",55,n->t(n,"sex").equals("MALE")?"М":"Ж"),col("Факт., кг",80,n->t(n,"measuredWeight")),col("Разряд",100,n->t(n,"sportRank")),col("Допуск",105,n->status(t(n,"medicalStatus"))),col("Статус",125,n->status(t(n,"status")))));
+            col("Дата рождения",110,n->dateLabel(t(n,"birthDate"))),col("Пол",55,n->t(n,"sex").equals("MALE")?"М":"Ж"),col("Туль",160,n->discipline(n,"TUL")),col("Массоги",175,n->discipline(n,"SPARRING")),col("Факт., кг",80,n->t(n,"measuredWeight")),col("Разряд",100,n->t(n,"sportRank")),col("Допуск",105,n->status(t(n,"medicalStatus"))),col("Статус",125,n->status(t(n,"status")))));
         setup(Resource.CLUBS,"Клубы",List.of(col("Название",290,n->t(n,"name")),col("Сокращение",130,n->t(n,"shortName")),col("Регион",180,n->t(n,"region")),col("Участники",100,n->Long.toString(data.athletes().stream().filter(a->t(a,"clubId").equals(t(n,"id"))).count()))));
         setup(Resource.COACHES,"Тренеры",List.of(col("ФИО",320,RegistryUi::fio),col("Участники",100,n->Long.toString(data.athletes().stream().filter(a->t(a,"coachId").equals(t(n,"id"))).count()))));
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE); VBox.setVgrow(tabs,Priority.ALWAYS);

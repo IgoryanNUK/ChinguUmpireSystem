@@ -27,11 +27,12 @@ final class BracketCanvas {
     static final class Editor {
         final java.util.function.BiConsumer<UUID,UUID> swap;
         final java.util.function.Consumer<UUID> corners;
-        final java.util.function.Consumer<JsonNode> fight,repeat;
+        final java.util.function.Consumer<JsonNode> fight,repeat,correct;
         final Map<UUID,List<VBox>> rows=new HashMap<>();
         UUID selected;
-        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight){this(swap,corners,fight,null);}
-        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight,java.util.function.Consumer<JsonNode> repeat){this.swap=swap;this.corners=corners;this.fight=fight;this.repeat=repeat;}
+        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight){this(swap,corners,fight,null,null);}
+        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight,java.util.function.Consumer<JsonNode> repeat){this(swap,corners,fight,repeat,null);}
+        Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight,java.util.function.Consumer<JsonNode> repeat,java.util.function.Consumer<JsonNode> correct){this.swap=swap;this.corners=corners;this.fight=fight;this.repeat=repeat;this.correct=correct;}
         void pick(UUID entry){
             if(selected==null){selected=entry;highlight();return;}
             UUID old=selected;selected=null;highlight();if(!old.equals(entry))swap.accept(old,entry);
@@ -63,15 +64,17 @@ final class BracketCanvas {
     static VBox match(JsonNode m,Map<String,JsonNode> a){return match(m,a,null);}
     static VBox match(JsonNode m,Map<String,JsonNode> a,Editor editor){
         Label heading=label(("BRONZE".equals(t(m,"stage"))?"За бронзу · ":"")+"№"+t(m,"number"),"muted");
-        Label status=label(t(m,"status").equals("WAITING")?"Ожидает":state(t(m,"status")),"muted");status.setMinWidth(0);
+        Label status=WorkflowStatus.match(m);
         HBox top=row(heading,space(),status);
         if(editor!=null&&editor.corners!=null){Button swap=mini("⇄",()->editor.corners.accept(id(m)));swap.setTooltip(new Tooltip("Поменять красный и синий углы этого боя"));top.getChildren().add(swap);}
         if(editor!=null&&editor.fight!=null&&List.of("READY","IN_PROGRESS").contains(t(m,"status"))){Button open=mini(t(m,"status").equals("IN_PROGRESS")?"Открыть":"Бой",()->editor.fight.accept(m));top.getChildren().add(open);}
         if(editor!=null&&editor.repeat!=null&&canRepeat(m)){Button repeat=mini("↻",()->editor.repeat.accept(m));repeat.setTooltip(new Tooltip("Провести бой повторно"));top.getChildren().add(repeat);}
+        if(editor!=null&&editor.correct!=null&&canCorrect(m)){Button correct=mini("✎",()->editor.correct.accept(m));correct.setTooltip(new Tooltip("Исправить результат"));top.getChildren().add(correct);}
         VBox v=new VBox(2,top,cornerBox(m,"red",a,editor),cornerBox(m,"blue",a,editor));
         v.getStyleClass().add("bracket-node");v.setMinWidth(0);return v;
     }
-    static boolean canRepeat(JsonNode m){return m!=null&&"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank();}
+    static boolean canRepeat(JsonNode m){return m!=null&&("IN_PROGRESS".equals(t(m,"status"))||"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank());}
+    static boolean canCorrect(JsonNode m){return m!=null&&"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank();}
     static final class Viewport {double zoom=1,h,v;boolean initialized;}
     static Node olympic(JsonNode detail){return olympic(detail,null,new Viewport());}
     static Node olympic(JsonNode detail,Editor editor){return olympic(detail,editor,new Viewport());}

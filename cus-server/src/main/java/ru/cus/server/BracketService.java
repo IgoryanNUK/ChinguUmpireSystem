@@ -65,7 +65,9 @@ public class BracketService {
         Boolean bronze=body==null?null:body.thirdPlaceMatch();
         if(format==Format.OLYMPIC&&entries.size()>2){if(bronze==null)bronze=settings(db).thirdPlaceMatch();if(bronze==null)throw ApiException.bad("Choose thirdPlaceMatch or set tournament default");}
         else bronze=false;
-        Plan plan=BracketEngine.draw(entries,Boolean.TRUE.equals(bronze),new java.security.SecureRandom());UUID id=UUID.randomUUID();
+        var affinities=new HashMap<UUID,BracketEngine.Affinity>();
+        db.query("SELECT e.id,a.club_id,a.coach_id FROM entries e JOIN athletes a ON a.id=e.athlete_id JOIN category_revision_members m ON m.entry_id=e.id WHERE m.revision_id=?",(r,i)->{affinities.put(r.getObject(1,UUID.class),new BracketEngine.Affinity(r.getObject(2,UUID.class),r.getObject(3,UUID.class)));return 0;},revision.id());
+        Plan plan=BracketEngine.draw(entries,Boolean.TRUE.equals(bronze),new java.security.SecureRandom(),affinities);UUID id=UUID.randomUUID();
         db.update("INSERT INTO brackets(id,category_id,category_revision_id,format,third_place_match) VALUES (?,?,?,?::bracket_format,?)",id,categoryId,revision.id(),plan.format().name(),plan.thirdPlaceMatch());
         Map<Integer,UUID> slotIds=new HashMap<>(),matchIds=new HashMap<>();
         for(int i=0;i<plan.slots().size();i++){UUID sid=UUID.randomUUID();slotIds.put(i+1,sid);db.update("INSERT INTO bracket_slots(id,bracket_id,category_revision_id,entry_id,position) VALUES (?,?,?,?,?)",sid,id,revision.id(),plan.slots().get(i),i+1);}
@@ -137,6 +139,18 @@ public class BracketService {
         for(int i=0;i<numbers.size();i++)db.update("UPDATE matches SET execution_order=? WHERE bracket_id=? AND number=?",i+1,id,numbers.get(i));
         return get(db,date,id);
     });}
-    public View cancel(JdbcTemplate db,LocalDate date,UUID id){return tx(db,()->{var h=header(db,id);if(h.status()==Status.CANCELLED)return get(db,date,id);mutable(db,id,false);db.update("UPDATE brackets SET status='CANCELLED',mat_id=NULL,queue_position=NULL WHERE id=?",id);db.update("UPDATE matches SET status='CANCELLED' WHERE bracket_id=?",id);MatService.compact(db,h.matId());return get(db,date,id);});}
+    public View cancel(JdbcTemplate db,LocalDate date,UUID id){return tx(db,()->{var h=header(db,id);if(h.status()==Status.CANCELLED)return get(db,date,id);
+        // Keep all attempts and results, but remove their acceptance and close active attempts.
+        for(var match:rawMatches(db,id))if(match.attemptId()!=null)
+            db.update("INSERT INTO result_invalidations(id,bracket_id,match_id,attempt_id,reason) VALUES (?,?,?,?,?)",UUID.randomUUID(),id,match.id(),match.attemptId(),"Пулька отменена организатором");
+        db.update("UPDATE match_attempts SET status='CANCELLED',finished_at=now() WHERE status='IN_PROGRESS' AND match_id IN (SELECT id FROM matches WHERE bracket_id=?)",id);
+        db.update("UPDATE matches SET accepted_attempt_id=NULL,status='CANCELLED' WHERE bracket_id=?",id);
+        db.update("UPDATE brackets SET status='CANCELLED',mat_id=NULL,queue_position=NULL WHERE id=?",id);MatService.compact(db,h.matId());
+        if(h.matId()!=null)db.update("""
+            UPDATE mats SET controller_session_id=NULL WHERE id=?
+            AND controller_session_id IN (SELECT s.id FROM access_sessions s LEFT JOIN access_grants g ON g.id=s.grant_id WHERE s.grant_id IS NULL OR g.role='CHIEF_JUDGE')
+            AND NOT EXISTS (SELECT 1 FROM brackets b JOIN matches m ON m.bracket_id=b.id WHERE b.mat_id=? AND m.status='IN_PROGRESS')
+            """,h.matId(),h.matId());
+        return get(db,date,id);});}
 }
 
