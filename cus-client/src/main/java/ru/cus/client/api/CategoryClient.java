@@ -22,6 +22,7 @@ public final class CategoryClient {
     private final AuthClient api;
     private final AuthClient.Session session;
     private final UUID tournamentId;
+    public UUID tournamentId(){return tournamentId;}
     public CategoryClient(AuthClient api,AuthClient.Session session,UUID tournamentId){this.api=api;this.session=session;this.tournamentId=Objects.requireNonNull(tournamentId);}
     private CompletableFuture<JsonNode> request(String path,String method,Object body,int status){return api.workflowRequest(session,tournamentId,path,method,body,status);}
     private CompletableFuture<List<JsonNode>> list(String path){return request(path,"GET",null,200).thenApply(CategoryClient::nodes);}

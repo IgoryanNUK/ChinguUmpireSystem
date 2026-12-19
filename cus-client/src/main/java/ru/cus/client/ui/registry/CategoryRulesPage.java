@@ -51,7 +51,7 @@ public final class CategoryRulesPage extends CategoryPage {
         VBox left=new VBox(8,row(label("Правила","section-title"),space(),add),scroll(catalog));
         VBox right=new VBox(8,scroll(surface(editor)),row(apply,space(),remove));right.setMinWidth(300);right.setPrefWidth(390);left.setMinWidth(250);
         SplitPane split=new SplitPane(left,right);split.setDividerPositions(.57);VBox.setVgrow(split,Priority.ALWAYS);
-        getChildren().addAll(row(label("Положение","section-title"),space(),refresh,save),row(discipline,space(),count,bout),split,notice);
+        getChildren().addAll(ru.cus.client.ui.PageHeading.align(row(label("Положение","page-title"),space(),refresh,save)),row(discipline,space(),count,bout),split,notice);
         discipline.valueProperty().addListener((o,old,n)->{if(switching||Objects.equals(old,n))return;if(dirty&&!ask("Сменить дисциплину?","Несохранённые изменения положения будут сброшены.","Сменить")){switching=true;discipline.setValue(old);switching=false;return;}display();});
         if(readOnly){editor.setDisable(true);save.setVisible(false);save.setManaged(false);add.setVisible(false);add.setManaged(false);bout.setVisible(false);bout.setManaged(false);}
         customRange.selectedProperty().addListener((o,a,b)->updateWeightFields());choose(null);actions();

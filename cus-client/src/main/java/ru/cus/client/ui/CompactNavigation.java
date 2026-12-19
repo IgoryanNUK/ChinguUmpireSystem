@@ -55,6 +55,7 @@ public final class CompactNavigation extends VBox {
             case "Пульки" -> "M3 3 H9 V9 H3 Z M3 15 H9 V21 H3 Z M9 6 H12 V18 H9 M12 12 H21";
             case "Распределение" -> "M3 4 H8 V20 H3 Z M10 4 H15 V20 H10 Z M17 4 H22 V20 H17 Z M5 7 H6 M12 7 H13 M19 7 H20";
             case "Доянги и коды" -> "M3 5 H21 V19 H3 Z M8 8 H16 V16 H8 Z M3 12 H8 M16 12 H21";
+            case "Грамоты" -> "M3 4 H21 V18 H16 M8 18 H3 Z M7 8 H17 M7 11 H14 M13 16 A3 3 0 1 1 19 16 A3 3 0 1 1 13 16 M14 19 L14 23 L16 21 L18 23 L18 19";
             case "Результаты" -> "M4 20 V12 H9 V20 M10 20 V4 H15 V20 M16 20 V9 H21 V20 M2 22 H22";
             case "Бой", "Поединок" -> "M7 3 L20 12 L7 21 Z";
             case "Свободный бой" -> "M12 3 V21 M3 12 H21 M5 5 L19 19 M19 5 L5 19";

@@ -37,7 +37,7 @@ public final class DistributionPage extends CategoryPage {
         search.textProperty().addListener((o,a,b)->render());discipline.valueProperty().addListener((o,a,b)->render());ageFilter.valueProperty().addListener((o,a,b)->render());sexFilter.valueProperty().addListener((o,a,b)->render());
         board.setFitToHeight(true);board.setPannable(false);board.getStyleClass().add("work-scroll");VBox.setVgrow(board,Priority.ALWAYS);
         board.viewportBoundsProperty().addListener((o,a,b)->sizeColumns());
-        getChildren().addAll(row(label("Распределение","section-title"),space(),refresh),new FlowPane(7,6,discipline,ageFilter,sexFilter,search),overview,board,notice);actions();
+        getChildren().addAll(ru.cus.client.ui.PageHeading.align(row(label("Распределение","page-title"),space(),refresh)),new FlowPane(7,6,discipline,ageFilter,sexFilter,search),overview,board,notice);actions();
     }
     public void onMat(Consumer<JsonNode> action){openMat=action;}
     private void sizeColumns(){int n=columns.getChildren().size();if(n==0)return;double min=225;double available=board.getViewportBounds().getWidth();double w=Math.max(min,(available-12*(n-1))/n);for(var node:columns.getChildren())if(node instanceof Region r){r.setMinWidth(min);r.setPrefWidth(w);r.setMaxWidth(w);}}
@@ -75,7 +75,7 @@ public final class DistributionPage extends CategoryPage {
         String name=mat==null?"Без доянга":t(mat,"name");long count=queue.stream().filter(this::visible).count();
         VBox body=new VBox(6);for(JsonNode b:queue)if(visible(b)){
             String info=format(b)+(activeMatches.containsKey(id(b))?" · Бой №"+activeMatches.get(id(b)):"");
-            Label tileName=wrap(t(b,"categoryName"),"work-item-title");tileName.setMinWidth(0);HBox.setHgrow(tileName,Priority.ALWAYS);VBox tile=new VBox(5,row(tileName,WorkflowStatus.bracket(b)),label(info,"muted"));tile.getStyleClass().add("queue-tile");if(id(b).equals(selectedId))tile.getStyleClass().add("queue-selected");tile.setMaxWidth(Double.MAX_VALUE);tile.setMaxHeight(Region.USE_PREF_SIZE);tile.setFocusTraversable(true);
+            Label tileName=wrap(t(b,"categoryName"),"work-item-title");tileName.setMinWidth(0);HBox.setHgrow(tileName,Priority.ALWAYS);VBox tile=new VBox(5,row(tileName,WorkflowStatus.bracket(b),DiplomaMarks.badge(api.tournamentId(),b)),label(info,"muted"));tile.getStyleClass().add("queue-tile");if(id(b).equals(selectedId))tile.getStyleClass().add("queue-selected");tile.setMaxWidth(Double.MAX_VALUE);tile.setMaxHeight(Region.USE_PREF_SIZE);tile.setFocusTraversable(true);
             tile.setOnMouseClicked(e->{select(b,tile);if(e.getButton()==MouseButton.PRIMARY&&e.getClickCount()==2&&fresh&&!busy)openBracket.accept(id(b));});
             tile.setOnKeyPressed(e->{if(e.getCode()==KeyCode.ENTER&&fresh&&!busy)openBracket.accept(id(b));});
             ContextMenu menu=new ContextMenu();MenuItem open=new MenuItem("Открыть пульку");open.setOnAction(e->openBracket.accept(id(b)));menu.getItems().add(open);

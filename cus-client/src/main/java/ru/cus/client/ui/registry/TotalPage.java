@@ -60,7 +60,7 @@ public final class TotalPage extends CategoryPage {
             int columns=Math.max(1,Math.min(4,(int)((b1.getWidth()+10)/290)));
             if(columns!=cardColumns){cardColumns=columns;renderCards();}
         });
-        getChildren().addAll(row(label("Категории","section-title"),space(),refresh,create,approveReady),
+        getChildren().addAll(ru.cus.client.ui.PageHeading.align(row(label("Категории","page-title"),space(),refresh,create,approveReady)),
             filters,summary,cardsScroll,notice);
         VBox.setVgrow(cardsScroll,Priority.ALWAYS);actions();
     }
@@ -127,7 +127,7 @@ public final class TotalPage extends CategoryPage {
             Label rank=label(ranksLabel(g.parameters()),"category-rank");rank.setMaxWidth(Double.MAX_VALUE);HBox.setHgrow(rank,Priority.ALWAYS);
             Label weight=label(isSparring(g.discipline())?shortWeight(g.parameters()):"","category-weight");weight.setVisible(isSparring(g.discipline()));weight.setManaged(weight.isVisible());
             b.getChildren().add(row(rank,weight));
-            Label state=WorkflowStatus.category(g.approved(),g.people().size(),bracketFor(g));heading.getChildren().add(1,state);
+            Label state=WorkflowStatus.category(g.approved(),g.people().size(),bracketFor(g));heading.getChildren().add(1,state);heading.getChildren().add(2,DiplomaMarks.badge(api.tournamentId(),bracketFor(g)));
             if(!started(g)){
                 MenuItem approve=new MenuItem("Утвердить"), edit=new MenuItem("Изменить параметры…"),merge=new MenuItem("Объединить с…"),delete=new MenuItem("Удалить категорию…");
                 approve.setDisable(g.approved()||g.people().size()<2);

@@ -14,8 +14,8 @@ import static ru.cus.client.ui.registry.RegistryUi.*;
 public abstract class CategoryPage extends VBox {
     protected final CategoryClient api;
     protected final BooleanSupplier dark;
-    private final Consumer<Boolean> busyChanged;
-    private final Runnable expired;
+    protected final Consumer<Boolean> busyChanged;
+    protected final Runnable expired;
     protected final Label notice=wrap("","tournament-message");
     protected boolean busy, fresh, disposed, mutation, dialogOpen;
     private boolean polling;

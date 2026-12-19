@@ -63,7 +63,7 @@ final class AccessManagementDialog extends VBox {
         status.setWrapText(true);status.getStyleClass().add("muted");status.setVisible(false);status.setManaged(false);
         Label title=new Label("Доянги и коды");title.getStyleClass().add("page-title");
         Region space=new Region();HBox.setHgrow(space,Priority.ALWAYS);
-        HBox heading=new HBox(10,title,space,refresh);heading.setAlignment(Pos.CENTER_LEFT);
+        HBox heading=new HBox(10,title,space,refresh);ru.cus.client.ui.PageHeading.align(heading);
         VBox.setVgrow(tabs,Priority.ALWAYS);getChildren().setAll(heading,tabs,status);
         for(Button b:List.of(createMat,editMat,deleteMat,createCode,revokeCode,refresh))b.getStyleClass().add("tournament-action");
         mats.getSelectionModel().selectedItemProperty().addListener((o,a,b)->actions());

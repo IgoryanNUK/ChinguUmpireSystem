@@ -36,8 +36,8 @@ public final class RegistryPage extends VBox {
         super(16);this.api=api;this.dark=dark;this.busyChanged=busyChanged;this.expired=expired;
         getStyleClass().addAll("access-page","registry-page");setPadding(new Insets(24));
         refresh=button("Обновить",false,this::reload);importButton=button("Импорт заявки",true,this::startImport);
-        VBox title=new VBox(3,label("Участники","page-title"),label(tournament,"muted"));
-        getChildren().addAll(row(title,space(),refresh,importButton),body,message);VBox.setVgrow(body,Priority.ALWAYS);
+        Label title=label("Участники","page-title");title.setTooltip(new Tooltip(tournament));
+        getChildren().addAll(ru.cus.client.ui.PageHeading.align(row(title,space(),refresh,importButton)),body,message);VBox.setVgrow(body,Priority.ALWAYS);
         search.setPromptText("Поиск по ФИО, клубу, тренеру");search.setPrefWidth(290);HBox.setHgrow(search,Priority.ALWAYS);
         clubFilter.setPrefWidth(200);clubFilter.setMaxWidth(230);
         setup(Resource.ATHLETES,"Реестр",List.of(col("ФИ",220,RegistryUi::fio),col("Клуб",145,n->t(n,"clubName")),col("Тренер",165,n->t(n,"coachName")),

@@ -61,7 +61,7 @@ public final class TournamentWorkspace extends BorderPane {
     private Node workspaceSidebar;
     private DistributionPage.ViewState distributionState;
     private final Map<UUID,LocalFightOrder> fightOrders=new HashMap<>();
-    private final Button bracketsNav=new Button("Пульки"),distributionNav=new Button("Распределение");
+    private final Button diplomasNav=new Button("Грамоты"),bracketsNav=new Button("Пульки"),distributionNav=new Button("Распределение");
     private final Button registryNav=new Button("Участники");
     private final Button tournamentNav=new Button("Соревнования");
     private boolean busy, dialogOpen, disposed, fresh, mutationInProgress;
@@ -74,7 +74,7 @@ public final class TournamentWorkspace extends BorderPane {
         workspaceSidebar=sidebar();setLeft(workspaceSidebar);
         Label title=styled("Соревнования","page-title");
         Region spacer=new Region(); HBox.setHgrow(spacer,Priority.ALWAYS);
-        HBox heading=new HBox(10,title,spacer,trash,refresh,create); heading.setAlignment(Pos.CENTER_LEFT);
+        HBox heading=new HBox(10,title,spacer,trash,refresh,create); ru.cus.client.ui.PageHeading.align(heading);
         activeName.getStyleClass().add("section-title"); activeName.setWrapText(true);
         activeDates.getStyleClass().add("muted"); activeDates.setWrapText(true);
         VBox activeText=new VBox(6,styled("ТЕКУЩИЕ СОРЕВНОВАНИЯ","eyebrow"),activeName,activeDates);
@@ -103,13 +103,13 @@ public final class TournamentWorkspace extends BorderPane {
         Label role=styled("СЕКРЕТАРЬ","eyebrow");Separator topLine=new Separator();
         side.getChildren().addAll(brand,topLine,role,eventName,current);side.expandedOnly(brand,topLine,role,eventName);
         side.register(current,"Турнир");
-        for(String name:List.of("Участники","Положение","Категории","Пульки","Распределение","Доянги и коды","Результаты")) {
+        for(String name:List.of("Участники","Положение","Категории","Пульки","Распределение","Доянги и коды","Грамоты","Результаты")) {
             if(name.equals("Положение")||name.equals("Категории")){
-                Button nav=name.equals("Положение")?categoryNav:totalNav;nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showCategory(nav==totalNav));side.getChildren().add(nav);side.register(nav,nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
+                Button nav=name.equals("Положение")?categoryNav:totalNav;nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showCategory(nav==totalNav));side.getChildren().add(nav);side.register(nav,nav==diplomasNav?"Грамоты":nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
             }
-            if(List.of("Пульки","Распределение").contains(name)){
-                Button nav=name.equals("Пульки")?bracketsNav:distributionNav;
-                nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showWorkflow(nav,null));side.getChildren().add(nav);side.register(nav,nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
+            if(List.of("Пульки","Распределение","Грамоты").contains(name)){
+                Button nav=name.equals("Грамоты")?diplomasNav:name.equals("Пульки")?bracketsNav:distributionNav;
+                nav.getStyleClass().add("nav-button");nav.setMaxWidth(Double.MAX_VALUE);nav.setAlignment(Pos.CENTER_LEFT);nav.setOnAction(e->showWorkflow(nav,null));side.getChildren().add(nav);side.register(nav,nav==diplomasNav?"Грамоты":nav==categoryNav?"Полож.":nav==totalNav?"Кат.":nav==bracketsNav?"Пульки":"Расп.");continue;
             }
             if(name.equals("Участники")){registryNav.getStyleClass().add("nav-button");registryNav.setMaxWidth(Double.MAX_VALUE);registryNav.setAlignment(Pos.CENTER_LEFT);registryNav.setOnAction(e->showRegistry());side.getChildren().add(registryNav);side.register(registryNav,"Участ.");continue;}
             if(name.equals("Доянги и коды")){accessButton.getStyleClass().removeAll("quiet-button","tournament-action");accessButton.getStyleClass().add("nav-button");accessButton.setMaxWidth(Double.MAX_VALUE);accessButton.setAlignment(Pos.CENTER_LEFT);side.getChildren().add(accessButton);side.register(accessButton,"Доянги");continue;}
@@ -293,7 +293,7 @@ public final class TournamentWorkspace extends BorderPane {
     private boolean leaveCategory(){
         if(categoryPage==null)return true;
         if(!categoryPage.canLeave())return false;
-        categoryPage.dispose();categoryPage=null;setLeft(workspaceSidebar);categoryNav.getStyleClass().remove("nav-selected");totalNav.getStyleClass().remove("nav-selected");bracketsNav.getStyleClass().remove("nav-selected");distributionNav.getStyleClass().remove("nav-selected");return true;
+        categoryPage.dispose();categoryPage=null;setLeft(workspaceSidebar);categoryNav.getStyleClass().remove("nav-selected");totalNav.getStyleClass().remove("nav-selected");bracketsNav.getStyleClass().remove("nav-selected");distributionNav.getStyleClass().remove("nav-selected");diplomasNav.getStyleClass().remove("nav-selected");return true;
     }
     private void showCategory(boolean total){
         if(busy||dialogOpen||(accessPage!=null&&accessPage.blocked()))return;
@@ -315,12 +315,14 @@ public final class TournamentWorkspace extends BorderPane {
         if(accessPage!=null){accessPage.dispose();accessPage=null;}
         var client=new CategoryClient(api,session,t.id());
         Consumer<Boolean> change=value->{busy=value;mutationInProgress=value&&categoryPage!=null&&categoryPage.hasPendingMutation();busyChanged.accept(value);actions();};
-        categoryPage=nav==distributionNav?new DistributionPage(client,dark,change,expired,id->{if(categoryPage instanceof DistributionPage board)distributionState=board.viewState();showWorkflow(bracketsNav,id);}):new BracketsPage(client,dark,change,expired,false,bracket,null);
+        categoryPage=nav==diplomasNav?new ru.cus.client.ui.registry.DiplomaPage(client,dark,change,expired,t.id(),t.name(),t.startDate()):
+                nav==distributionNav?new DistributionPage(client,dark,change,expired,id->{if(categoryPage instanceof DistributionPage board)distributionState=board.viewState();showWorkflow(bracketsNav,id);}):new BracketsPage(client,dark,change,expired,false,bracket,null);
         if(categoryPage instanceof DistributionPage board){
             board.onMat(mat->{distributionState=board.viewState();showMat(UUID.fromString(mat.path("id").asText()),mat.path("name").asText());});
             if(distributionState!=null){board.restore(distributionState);distributionState=null;}
         }
         if(categoryPage instanceof BracketsPage bp){setLeft(workspaceSidebar);
+            bp.enableDiplomas(t.name(),t.startDate());
             bp.onFight(payload->{var h=payload.path("detail").path("bracket");UUID mat=UUID.fromString(h.path("matId").asText());showMat(mat,payload.path("matName").asText("Доянг"),payload);});
         }
         setCenter(categoryPage);tournamentNav.getStyleClass().remove("nav-selected");accessButton.getStyleClass().remove("nav-selected");nav.getStyleClass().add("nav-selected");categoryPage.reload();
@@ -419,7 +421,7 @@ public final class TournamentWorkspace extends BorderPane {
         edit.setDisable(busy||!fresh||!editable);settingsButton.setDisable(busy||!fresh||!editable);
         tournamentNav.setDisable(busy);
         accessButton.setDisable(busy||!fresh||snapshot==null||snapshot.active()==null||!"ACTIVE".equals(snapshot.active().status()));
-        registryNav.setDisable(accessButton.isDisable());categoryNav.setDisable(accessButton.isDisable());totalNav.setDisable(accessButton.isDisable());bracketsNav.setDisable(accessButton.isDisable());distributionNav.setDisable(accessButton.isDisable());
+        registryNav.setDisable(accessButton.isDisable());categoryNav.setDisable(accessButton.isDisable());totalNav.setDisable(accessButton.isDisable());bracketsNav.setDisable(accessButton.isDisable());distributionNav.setDisable(accessButton.isDisable());diplomasNav.setDisable(accessButton.isDisable());
     }
     public void showNotice(String text){notice(text);}
     private void notice(String text) {message.setText(text); message.setVisible(!text.isBlank());message.setManaged(!text.isBlank());}

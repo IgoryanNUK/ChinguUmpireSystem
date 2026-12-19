@@ -26,7 +26,7 @@ public final class BracketsPage extends CategoryPage {
     private long lastPoll;
     private final CheckBox history=new CheckBox("История");
     private final Button refresh,drawAll;
-    private final FlowPane top=new FlowPane(6,5);
+    private final HBox top=ru.cus.client.ui.PageHeading.align(new HBox());
     private Consumer<JsonNode> fightAction;
     private Consumer<UUID> nextAction;private UUID nextMatch;
     private boolean orderSelected;private BracketCanvas.Viewport graphViewport=new BracketCanvas.Viewport();
@@ -37,7 +37,7 @@ public final class BracketsPage extends CategoryPage {
         super(api,dark,busy,expired);this.initialBracket=initialBracket;this.matId=matId;arbiter=matId!=null;
         refresh=button("Обновить",false,this::reload);drawAll=button("Жеребьёвка",true,this::drawVisible);drawAll.setVisible(!arbiter);drawAll.setManaged(!arbiter);if(pendingFirst)filter.setValue("К жеребьёвке");
         search.setPromptText("Номер, категория");HBox.setHgrow(search,Priority.ALWAYS);
-        catalog.setMinWidth(0);catalog.setPrefWidth(225);detail.setMinSize(0,0);setSpacing(6);setPadding(new javafx.geometry.Insets(12));
+        catalog.setMinWidth(0);catalog.setPrefWidth(225);detail.setMinSize(0,0);setSpacing(6);setPadding(new javafx.geometry.Insets(24));
         catalog.getSelectionModel().selectedItemProperty().addListener((o,a,b)->{if(!selecting&&b!=null){if(draftDirty&&!discard()){selecting=true;catalog.getSelectionModel().select(a);selecting=false;return;}open(b);}});
         filter.valueProperty().addListener((o,a,b)->{if(!selecting)render();});search.textProperty().addListener((o,a,b)->{if(!selecting&&!draftDirty)render();});history.selectedProperty().addListener((o,a,b)->reload());
         for(var f:List.of(disciplineFilter,ageFilter,sexFilter,formatFilter,matFilter))f.valueProperty().addListener((o,a,b)->{if(!selecting&&!draftDirty)render();});
@@ -47,13 +47,19 @@ public final class BracketsPage extends CategoryPage {
         filter.setMaxWidth(Double.MAX_VALUE);filter.setMinWidth(0);search.setMinWidth(0);more.setMinWidth(0);compactFilters.setMinWidth(0);
         VBox left=new VBox(5,search,filter,more,catalog);left.setMinWidth(166);left.setPrefWidth(232);left.setMaxWidth(360);VBox.setVgrow(catalog,Priority.ALWAYS);
         SplitPane split=new SplitPane(left,detail);split.getStyleClass().add("workflow-split");split.setDividerPositions(.25);detail.setPadding(new javafx.geometry.Insets(8,3,8,10));VBox.setVgrow(split,Priority.ALWAYS);
-        top.getChildren().addAll(label(arbiter?"Пульки доянга":"Пульки","section-title"),refresh,drawAll);
+        top.getChildren().addAll(label(arbiter?"Пульки доянга":"Пульки","page-title"),space(),refresh,drawAll);
         getChildren().addAll(top,split,notice);
         if(arbiter){matFilter.setVisible(false);matFilter.setManaged(false);disciplineFilter.setVisible(false);disciplineFilter.setManaged(false);history.setVisible(false);history.setManaged(false);filter.getItems().remove("К жеребьёвке");}
     }
     public void navigation(Runnable back,Runnable toggle){
         if(back!=null)top.getChildren().addFirst(button("← К распределению",false,back));
         // The regular sidebar remains accessible in this view.
+    }
+    private String diplomaEvent;
+    private java.time.LocalDate diplomaDate;
+    private DiplomaPage printing;
+    public void enableDiplomas(String event,java.time.LocalDate date){
+        diplomaEvent=event;diplomaDate=date;
     }
     public void onFight(Consumer<JsonNode> action){fightAction=action;}
     public void onNextFight(Consumer<UUID> action){nextAction=action;}
@@ -91,7 +97,7 @@ public final class BracketsPage extends CategoryPage {
         Label heading=wrap((arbiter?t(e.header(),"queuePosition")+". ":"")+entryTitle(e),"work-item-title");heading.setMinWidth(0);heading.setMinHeight(Region.USE_PREF_SIZE);heading.setTooltip(new Tooltip(heading.getText()));HBox.setHgrow(heading,Priority.ALWAYS);
         Label status=e.pending()?WorkflowStatus.category(true,e.category().path("members").size(),null):WorkflowStatus.bracket(e.header());
         String info=e.pending()?e.category().path("members").size()+" чел.":format(e.header())+(t(e.header(),"matId").isBlank()?"":" · "+matName(e.header()));
-        VBox tile=new VBox(4,row(heading,status),label(info,"muted"));tile.setMinWidth(0);tile.setMinHeight(Region.USE_PREF_SIZE);
+        VBox tile=new VBox(4,row(heading,status,DiplomaMarks.badge(api.tournamentId(),e.header())),label(info,"muted"));tile.setMinWidth(0);tile.setMinHeight(Region.USE_PREF_SIZE);
         if(arbiter){
             tile.setOnDragDetected(event->{if(!fresh||busy)return;var db=tile.startDragAndDrop(TransferMode.MOVE);var content=new ClipboardContent();content.putString("bracket:"+e.key());db.setContent(content);event.consume();});
             tile.setOnDragOver(event->{String v=event.getDragboard().getString();if(fresh&&!busy&&v!=null&&v.startsWith("bracket:")&&!v.equals("bracket:"+e.key())){event.acceptTransferModes(TransferMode.MOVE);if(!tile.getStyleClass().contains("drop-target"))tile.getStyleClass().add("drop-target");}event.consume();});
@@ -112,8 +118,9 @@ public final class BracketsPage extends CategoryPage {
     }
     private String matName(JsonNode h){return mats.stream().filter(m->t(m,"id").equals(t(h,"matId"))).map(m->t(m,"name")).findFirst().orElse(t(h,"matId").isBlank()?"Без доянга":"Доянг");}
     private boolean discard(){if(!draftDirty)return true;if(!ask("Сбросить изменения пульки?","Несохранённые позиции или порядок боёв будут потеряны.","Сбросить"))return false;draftDirty=false;return true;}
-    @Override public boolean canLeave(){return super.canLeave()&&discard();}
+    @Override public boolean canLeave(){return super.canLeave()&&(printing==null||printing.canLeave())&&discard();}
     @Override public void reload(){
+        if(printing!=null)return;
         if(!discard())return;
         if(arbiter){run(()->api.queue(matId),n->{mats=List.of(n.path("mat"));nextMatch=uuid(n,"nextMatchId");all=CategoryClient.nodes(n.path("brackets")).stream().map(b->new Entry(b,null)).toList();fresh=true;render();},false);return;}
         run(()->api.brackets(history.isSelected()).thenCombine(api.total(),(b,t)->new Object[]{b,t}).thenCombine(api.mats(),(a,m)->new Object[]{a[0],a[1],m}).thenCombine(api.settings(),(a,s)->new Object[]{a[0],a[1],a[2],s}).thenCombine(api.setup(),(a,s)->new Object[]{a[0],a[1],a[2],a[3],s}),a->{
@@ -259,7 +266,76 @@ public final class BracketsPage extends CategoryPage {
         header.setMaxWidth(430);FlowPane bar=new FlowPane(9,4,header,WorkflowStatus.bracket(h),info,returnButton,cancel,submit);bar.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         detail.setSpacing(3);detail.getChildren().setAll(bar,tabs);
         if(results.path("unresolvedTies").size()>0&&canRepeatBracket(h)&&CategoryClient.nodes(view.path("matches")).stream().noneMatch(m->List.of("READY","WAITING","IN_PROGRESS").contains(t(m,"status")))){Button tie=button("Доп. бои",true,()->run(()->api.tiebreak(bracket),v->reload(),true));bar.getChildren().add(tie);}
-        if(results.path("places").size()>0){var a=athletes(view);MenuButton medals=new MenuButton("Места");results.path("places").forEach(p->medals.getItems().add(new MenuItem(t(p,"place")+" место · "+athlete(a,t(p,"entryId")))));bar.getChildren().add(medals);}
+        if(results.path("places").size()>0&&!status.equals("CANCELLED")){
+            String code=disciplines.stream().filter(d->t(d,"id").equals(t(h,"disciplineId")))
+                    .map(d->t(d,"code")).findFirst().orElse("");
+            DiplomaData awards=null;
+            if(diplomaEvent!=null&&DiplomaData.ready(h)){
+                try{
+                    awards=DiplomaData.read(view,results,code);
+                    DiplomaMarks.index(DiplomaMarks.store(api.tournamentId()),awards);
+                    catalog.refresh();
+                }catch(IllegalArgumentException ex){message(ex.getMessage());}
+            }
+            if(awards!=null){
+                bar.getChildren().add(2,DiplomaMarks.badge(api.tournamentId(),h));
+                var print=button("Печать грамот",true,()->openDiplomas(h,code,null));
+                bar.getChildren().add(print);
+            }
+            detail.getChildren().add(1,places(h,code,awards));
+        }
+    }
+    private Node places(JsonNode header,String code,DiplomaData awards){
+        var people=athletes(view);
+        FlowPane strip=new FlowPane(8,6);
+        strip.setPadding(new javafx.geometry.Insets(8,0,6,0));
+        for(var result:CategoryClient.nodes(results.path("places")).stream()
+                .sorted(Comparator.comparingInt(p->p.path("place").asInt())).toList()){
+            int place=result.path("place").asInt();
+            String entry=t(result,"entryId");
+            var name=label(athlete(people,entry),"work-item-title");
+            name.setTooltip(new Tooltip(name.getText()));name.setMaxWidth(186);name.setMinWidth(0);
+            HBox.setHgrow(name,Priority.ALWAYS);
+            var medal=new Label(""+place);
+            String color=switch(place){case 1->"#F3C75B";case 2->"#CBD3E2";case 3->"#E7A271";default->"#B6ABDD";};
+            medal.setStyle("-fx-background-color:"+color+";-fx-text-fill:#25202F;-fx-background-radius:15;-fx-font-weight:bold;");
+            medal.setMinSize(27,27);medal.setAlignment(javafx.geometry.Pos.CENTER);
+            var card=row(medal,name);
+            card.setAccessibleText(place+" место · "+name.getText());
+            card.setStyle("-fx-background-color:rgba(132,115,171,.10);-fx-background-radius:9;-fx-padding:6 9;");
+            if(awards!=null&&place<=3){
+                var p=awards.prizes().stream().filter(a->a.key().equals(entry)).findFirst().orElseThrow();
+                boolean sent=DiplomaMarks.store(api.tournamentId()).getBoolean(DiplomaMarks.key(awards,p),false);
+                var icon=DiplomaMarks.printer();
+                if(sent)icon.setStroke(javafx.scene.paint.Color.web("#25A980"));
+                var print=new Button("",icon);
+                String hint=(sent?"Повторить печать · ":"Печать грамоты · ")+name.getText();
+                print.setTooltip(new Tooltip(hint));print.setAccessibleText(hint);
+                print.setStyle("-fx-padding:6;-fx-min-height:28;-fx-min-width:28;");
+                print.setOnAction(e->openDiplomas(header,code,entry));
+                card.getChildren().add(print);
+            }
+            strip.getChildren().add(card);
+        }
+        strip.setMinHeight(Region.USE_PREF_SIZE);
+        return strip;
+    }
+    private void openDiplomas(JsonNode header,String code,String prize){
+        if(printing!=null||busy||disposed||diplomaEvent==null)return;
+        var original=List.copyOf(getChildren());
+        var page=new DiplomaPage(api,dark,b->{busy=b;busyChanged.accept(b);},expired,api.tournamentId(),diplomaEvent,diplomaDate);
+        printing=page;
+        page.setPadding(javafx.geometry.Insets.EMPTY);
+        VBox.setVgrow(page,Priority.ALWAYS);getChildren().setAll(page);
+        page.fromBracket(header,code,prize,()->{
+            if(!page.canLeave())return;
+            page.dispose();printing=null;getChildren().setAll(original);
+            catalog.refresh();lastKey=id(header);reload();
+        });
+    }
+    @Override public void dispose(){
+        if(printing!=null)printing.dispose();
+        super.dispose();
     }
     private boolean canRepeatBracket(JsonNode h){return !"CANCELLED".equals(t(h,"status"));}
     private Node order(UUID bracket,boolean editable){
@@ -286,6 +362,7 @@ public final class BracketsPage extends CategoryPage {
     }
     private void markDraft(){draftDirty=true;if(currentTabs!=null){Tab active=currentTabs.getSelectionModel().getSelectedItem();currentTabs.getTabs().forEach(t->t.setDisable(t!=active));}}
     @Override public void poll(){
+        if(printing!=null){printing.poll();return;}
         super.poll();
         if(!arbiter||busy||dialogOpen||disposed||polling||draftDirty||System.currentTimeMillis()-lastPoll<5000)return;
         polling=true;lastPoll=System.currentTimeMillis();
