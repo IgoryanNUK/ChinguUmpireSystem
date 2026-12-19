@@ -7,10 +7,17 @@ import java.util.function.LongSupplier;
 
 /** Single-owner state machine. Call all methods on one thread (FX thread in the client). */
 public final class FightEngine {
-    public enum Corner { RED, BLUE }
+    public enum Corner { RED, BLUE;
+        public Corner opposite(){return this==RED?BLUE:RED;}
+    }
     public enum Sanction { REMARK, WARNING }
     public enum Phase { ROUND, BREAK, EXTRA }
-    public enum Outcome { RED_WIN, BLUE_WIN, DRAW, RED_DISQUALIFIED, BLUE_DISQUALIFIED }
+    public enum Outcome { RED_WIN, BLUE_WIN, DRAW, RED_DISQUALIFIED, BLUE_DISQUALIFIED;
+        public Outcome opposite(){return switch(this){
+            case RED_WIN -> BLUE_WIN; case BLUE_WIN -> RED_WIN; case DRAW -> DRAW;
+            case RED_DISQUALIFIED -> BLUE_DISQUALIFIED; case BLUE_DISQUALIFIED -> RED_DISQUALIFIED;
+        };}
+    }
     public record Participant(String name, String club) {
         public Participant {
             name = Objects.requireNonNull(name).strip();
@@ -19,9 +26,10 @@ public final class FightEngine {
         }
     }
     public record Config(int rounds, int roundSeconds, int breakSeconds, int extraSeconds) {
+        public static final int MAX_ROUNDS=20, MAX_SECONDS=3600;
         public Config {
-            if (rounds < 1 || rounds > 10 || roundSeconds < 1 || roundSeconds > 1800 ||
-                    breakSeconds < 1 || breakSeconds > 600 || extraSeconds < 1 || extraSeconds > 1800)
+            if (rounds < 1 || rounds > MAX_ROUNDS || roundSeconds < 1 || roundSeconds > MAX_SECONDS ||
+                    breakSeconds < 0 || breakSeconds > MAX_SECONDS || extraSeconds < 1 || extraSeconds > MAX_SECONDS)
                 throw new IllegalArgumentException("Некорректная длительность или количество раундов");
         }
         public static Config defaults() { return new Config(2, 120, 60, 60); }
@@ -34,11 +42,19 @@ public final class FightEngine {
                            int redVotes, int blueVotes, int redRemarks, int blueRemarks,
                            int redWarnings, int blueWarnings, List<Event> events) {
         public Snapshot { judges = List.copyOf(judges); events = List.copyOf(events); }
+        /** Convert the physical corner assignment to the original protocol assignment, and vice versa. */
+        public Snapshot swapped(){
+            return new Snapshot(blue,red,config,phase,round,extra,remaining,running,finished,started,
+                    outcome==null?null:outcome.opposite(),
+                    judges.stream().map(j->new JudgeScore(j.blue(),j.red())).toList(),
+                    blueVotes,redVotes,blueRemarks,redRemarks,blueWarnings,redWarnings,
+                    events.stream().map(FightEngine::swappedEvent).toList());
+        }
     }
     private static final long SECOND = 1_000_000_000L;
     private final LongSupplier clock;
-    private final Participant red, blue;
-    private final Config config;
+    private Participant red, blue;
+    private Config config;
     // Raw points from judge presses; sanctions are applied only in the effective score.
     private final int[][] scores = new int[4][2];
     private final int[][] penalties = new int[2][2];
@@ -104,9 +120,42 @@ public final class FightEngine {
     }
     public void setRemainingSeconds(int seconds) {
         tick();
-        if (outcome != null || seconds < 0 || seconds > 1800) return;
+        if (outcome != null || seconds < 0 || seconds > Config.MAX_SECONDS) return;
         running = false; remaining = seconds * SECOND;
         if (seconds == 0) advance();
+    }
+    /** Change fight rules while retaining the current round, elapsed time and scores.
+     * Newly configured phase length changes the remaining time by the duration difference.
+     * A shortened phase that has already elapsed stays paused at zero until explicitly advanced.
+     */
+    public void configure(Config next) {
+        Objects.requireNonNull(next);pause();
+        if(outcome!=null)throw new IllegalStateException("Бой уже завершён");
+        if(next.rounds()<round)throw new IllegalArgumentException("Число раундов не может быть меньше текущего");
+        if(phase==Phase.EXTRA&&next.rounds()!=round)
+            throw new IllegalArgumentException("В дополнительном раунде можно менять длительности, число основных раундов уже определено");
+        int oldDuration=duration(config),newDuration=duration(next);
+        if(phase==Phase.BREAK&&round==next.rounds()){
+            phase=Phase.ROUND;
+            remaining=0;
+        }else{
+            remaining=Math.max(0,Math.min(Config.MAX_SECONDS*SECOND,remaining+(newDuration-oldDuration)*SECOND));
+        }
+        config=next;
+    }
+    private int duration(Config value){
+        return switch(phase){case ROUND->value.roundSeconds();case BREAK->value.breakSeconds();case EXTRA->value.extraSeconds();};
+    }
+    private static Event swappedEvent(Event e){
+        return new Event(e.secondsRemaining(),e.corner().opposite(),e.text());
+    }
+    /** Pause before changing physical colors. Every existing point and sanction follows its athlete. */
+    public void swapCorners(){
+        pause();if(outcome!=null)throw new IllegalStateException("Бой уже завершён");
+        var previous=red;red=blue;blue=previous;
+        for(var score:scores){int n=score[0];score[0]=score[1];score[1]=n;}
+        var p=penalties[0];penalties[0]=penalties[1];penalties[1]=p;
+        events.replaceAll(FightEngine::swappedEvent);
     }
     /** Shared input boundary for demo buttons and future ESP adapter. One press = one point. */
     public boolean acceptJudgePress(int judgeNumber, Corner corner) {

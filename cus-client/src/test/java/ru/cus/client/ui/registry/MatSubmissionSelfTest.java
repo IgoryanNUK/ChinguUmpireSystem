@@ -16,6 +16,12 @@ public final class MatSubmissionSelfTest {
         try{FightSubmission.submission(Outcome.BLUE_WIN,s,"");throw new AssertionError("reason required");}catch(IllegalArgumentException expected){}
         var manual=FightSubmission.submission(Outcome.BLUE_WIN,s,"Chief decision");
         check(manual.get("decisionType").equals("MANUAL_DECISION")&&((List<?>)manual.get("judges")).isEmpty(),"manual decision");
+        // A physical swap must retain the original server assignment for all result types.
+        var physical=s.swapped();
+        check(physical.red().equals(b)&&physical.redVotes()==s.blueVotes(),"physical swap");
+        check(FightSubmission.submission(Outcome.BLUE_WIN.opposite(),physical.swapped(),"").equals(score),"swapped judges and winner");
+        check(FightSubmission.submission(Outcome.BLUE_DISQUALIFIED.opposite(),physical.swapped(),"Disqualification").equals(dq),"swapped DQ");
+        check(FightSubmission.submission(Outcome.RED_WIN.opposite(),physical.swapped(),"Chief decision").equals(manual),"swapped manual decision");
         for(int red=0;red<=5;red++){
             var total=FightSubmission.tulSubmission(red,5-red);
             check(total.get("redScore").equals(red)&&total.get("blueScore").equals(5-red)
