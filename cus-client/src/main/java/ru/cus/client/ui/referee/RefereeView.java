@@ -46,7 +46,8 @@ public final class RefereeView extends VBox {
     private long acceptAfter = System.nanoTime();
     private Participant freeRed = new Participant("Иванов Артём", "Чингу"), freeBlue = new Participant("Петров Максим", "Спарта");
     private Config freeConfig = Config.defaults();
-    private Label timer, phase, redName, blueName, redClub, blueClub, redTotal, blueTotal, context;
+    private Label timer, phase, redTotal, blueTotal, context;
+    private MarqueeText redName, blueName, redClub, blueClub;
     private Button start, advance, extra, finish, sim, timeEdit, restart, swap, settings;
     private final Button[][] judgeScores = new Button[4][2];
     private final VBox[] judgeCards = new VBox[4];
@@ -194,14 +195,14 @@ public final class RefereeView extends VBox {
     public void addWorkspaceExit(Button exit){if(!managed)return;exit.getStyleClass().removeAll("quiet-button","tournament-action");exit.getStyleClass().add("nav-button");rail.getChildren().add(exit);rail.register(exit,"");}
     public void setFightQueue(Node value){scheduleView=value;if(current==Screen.QUEUE)renderScreen(Screen.QUEUE);}
     public void showFightQueue(){navigate(Screen.QUEUE);}
-    public void setPreparation(ScoreboardWindow.Prepared prepared){scoreboard.prepare(prepared);}
-    public void beginTul(Participant red,Participant blue,String caption,java.util.function.Consumer<List<String>> finish,Runnable cancel){
+    public void setPreparation(List<ScoreboardWindow.Prepared> prepared){scoreboard.prepare(prepared);}
+    public void beginTul(Participant red,Participant blue,String caption,ScoreboardWindow.Prepared audience,java.util.function.BiConsumer<Integer,Integer> finish,Runnable cancel){
         if(!managed||hasOfficial())throw new IllegalStateException("Official bout already open");
         pauseForNavigation();engine=null;timer=null;stopHardware();officialContext=caption;tulView=new TulFightView(red,blue,caption,finish,()->{if(confirm("Отменить бой","Попытка будет отменена. Бой можно провести заново."))cancel.run();});
-        hardwareButton.setVisible(false);hardwareButton.setManaged(false);scoreboard.tul(new ScoreboardWindow.Prepared(caption,red.name(),blue.name(),red.club(),blue.club()));renderScreen(Screen.MATCH);
+        hardwareButton.setVisible(false);hardwareButton.setManaged(false);scoreboard.tul(audience);renderScreen(Screen.MATCH);
     }
     public void remoteClosed(){if(tulView!=null)tulCommitted();else if(official!=null){pauseForNavigation();officialCommitted();}}
-    public void tulCommitted(){tulView=null;hardwareButton.setVisible(true);hardwareButton.setManaged(true);scoreboard.idle();renderScreen(Screen.QUEUE);}
+    public void tulCommitted(){tulView=null;hardwareButton.setVisible(true);hardwareButton.setManaged(true);scoreboard.idle();renderScreen(Screen.BRACKET);}
 
     public void setQueueView(Node queue){queueView=queue;if(managed&&current==Screen.BRACKET)renderScreen(Screen.BRACKET);}
     public void showQueue(){navigate(Screen.BRACKET);}
@@ -212,8 +213,8 @@ public final class RefereeView extends VBox {
         startHardware();scoreboard.boutCaption(caption);
         official=actions;officialContext=caption;officialRound=round;simulation=false;create(red,blue,config,-1);
     }
-    public boolean canExitManaged(){if(hasOfficial()){pauseForNavigation();return confirm("Незавершённый бой","Официальная попытка останется на сервере, но локальный счёт и время будут потеряны. Выйти?");}return true;}
-    public void dispose(){pauseForNavigation();ticker.stop();stopHardware();scoreboard.prepare(null);scoreboard.idle();}
+    public boolean canExitManaged(){if(hasOfficial()){pauseForNavigation();return confirm("Незавершённый бой","Официальная попытка останется на сервере, но локальный счёт и время будут потеряны. После входа откройте незавершённый бой и начните заново либо снимите с боя. Выйти?");}return true;}
+    public void dispose(){pauseForNavigation();ticker.stop();stopHardware();scoreboard.prepare(List.of());scoreboard.idle();}
     private void navigate(Screen target) {
         if(!managed&&target==Screen.MATCH&&engine==null)return;
         if(managed&&target==Screen.FREE&&hasOfficial())return;
@@ -335,7 +336,7 @@ public final class RefereeView extends VBox {
         context=label("","muted");sim=button(simulation?"Симуляция ✓":"Симуляция",()->{simulation=!simulation;acceptAfter=System.nanoTime();refresh();});
         swap=button("⇄ Углы",this::swapCorners);restart=button(official!=null?"Отменить бой":"Заново",this::repeat);settings=button("Раунды",this::editActiveConfig);
         HBox bar=new HBox(6,context,spacer(),sim,swap,restart,settings);bar.setAlignment(Pos.CENTER_LEFT);
-        redName=label("","ref-name");blueName=label("","ref-name");redClub=label("","muted");blueClub=label("","muted");redTotal=label("","ref-total","ref-red");blueTotal=label("","ref-total","ref-blue");
+        redName=new MarqueeText("",19,true,"ref-marquee-name");blueName=new MarqueeText("",19,true,"ref-marquee-name");redClub=new MarqueeText("",13,false,"tul-marquee-club");blueClub=new MarqueeText("",13,false,"tul-marquee-club");redTotal=label("","ref-total","ref-red");blueTotal=label("","ref-total","ref-blue");
         VBox r=corner(redName,redClub,redTotal,"ref-red-panel"), b=corner(blueName,blueClub,blueTotal,"ref-blue-panel");
         phase=label("","ref-phase");timer=label("","ref-timer");timer.setOnMouseClicked(e->editTime());timer.setTooltip(new Tooltip("Изменить время"));
         start=button("Старт",this::toggleTimer);start.getStyleClass().add("primary-button");start.setMaxWidth(Double.MAX_VALUE);
@@ -375,8 +376,7 @@ public final class RefereeView extends VBox {
         root.setMinHeight(Region.USE_PREF_SIZE);
         ScrollPane viewport=new ScrollPane(root);viewport.setFitToWidth(true);viewport.setFitToHeight(true);viewport.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);viewport.getStyleClass().add("ref-match-scroll");return viewport;
     }
-    private VBox corner(Label name,Label club,Label score,String css){
-        for(Label l:List.of(name,club)){l.setMinWidth(0);l.setMaxWidth(Double.MAX_VALUE);l.setAlignment(Pos.CENTER);l.setTextOverrun(OverrunStyle.ELLIPSIS);l.setWrapText(false);}
+    private VBox corner(MarqueeText name,MarqueeText club,Label score,String css){
         StackPane number=new StackPane(score);number.setMinHeight(70);VBox.setVgrow(number,Priority.ALWAYS);VBox box=new VBox(3,name,club,number);box.getStyleClass().addAll("ref-corner",css);box.setAlignment(Pos.TOP_CENTER);box.setMinWidth(0);return box;
     }
     private void finish(){
@@ -393,7 +393,7 @@ public final class RefereeView extends VBox {
         if(match>=0)bracket.finish(match,outcome,score);else freeResults.add(end.red().name()+" — "+end.blue().name()+" · "+score+" · "+resultText(end));
         refresh();renderScreen(match>=0?Screen.BRACKET:Screen.FREE);
     }
-    private void officialCommitted(){official=null;engine=null;timer=null;scoreboard.idle();renderScreen(Screen.QUEUE);}
+    private void officialCommitted(){official=null;engine=null;timer=null;scoreboard.idle();renderScreen(Screen.BRACKET);}
     private void editTime(){engine.pause();refresh();Dialog<ButtonType>d=dialog("Изменить время");int remaining=engine.snapshot().remaining();Spinner<Integer> min=spinner(0,30,remaining/60),sec=spinner(0,59,remaining%60);GridPane grid=formGrid();grid.addRow(0,label("Минуты"),min);grid.addRow(1,label("Секунды"),sec);d.getDialogPane().setContent(grid);if(accepted(d)){int value=min.getValue()*60+sec.getValue();if(value>1800){error("Максимум 30 минут");return;}engine.setRemainingSeconds(value);refresh();}}
     private void editActiveConfig(){if(official!=null)return;engine.pause();refresh();Snapshot s=engine.snapshot();Optional<Config> cfg=configDialog(s.config());if(cfg.isEmpty())return;if((s.started()||!s.events().isEmpty())&&!confirm("Настройки раундов","Изменение настроек сбросит текущий бой."))return;if(match>=0)bracketConfig=cfg.get();else freeConfig=cfg.get();create(s.red(),s.blue(),cfg.get(),match);}
     private Optional<Config> configDialog(Config config){Dialog<ButtonType>d=dialog("Раунды");Spinner<Integer> rounds=spinner(1,10,config.rounds()),duration=spinner(1,1800,config.roundSeconds()),rest=spinner(1,600,config.breakSeconds()),extra=spinner(1,1800,config.extraSeconds());GridPane g=formGrid();g.addRow(0,label("Раунды"),rounds);g.addRow(1,label("Раунд, с"),duration);g.addRow(2,label("Перерыв, с"),rest);g.addRow(3,label("Доп. раунд, с"),extra);d.getDialogPane().setContent(g);return accepted(d)?Optional.of(new Config(rounds.getValue(),duration.getValue(),rest.getValue(),extra.getValue())):Optional.empty();}
@@ -402,7 +402,7 @@ public final class RefereeView extends VBox {
         if(engine==null){matchNav.setDisable(!managed);freeNav.setDisable(tulView!=null);display.setDisable(false);return;}
         Snapshot s=engine.snapshot();matchNav.setDisable(!managed&&s.finished());freeNav.setDisable(hasOfficial());display.setDisable(false);if(!s.finished()||current==Screen.MATCH)scoreboard.update(s);else scoreboard.idle();if(current!=Screen.MATCH||timer==null)return;
         context.setText(official!=null?officialContext:match<0?"Свободный поединок":"Бой "+(24+match)+" · "+(match==2?"Финал":"Полуфинал"));
-        setTitle(redName,s.red().name());setTitle(blueName,s.blue().name());setTitle(redClub,s.red().club());setTitle(blueClub,s.blue().club());redTotal.setText(""+s.redVotes());blueTotal.setText(""+s.blueVotes());timer.setText(format(s.remaining()));phase.setText(phase(s));
+        redName.setText(s.red().name());blueName.setText(s.blue().name());redClub.setText(s.red().club());blueClub.setText(s.blue().club());redTotal.setText(""+s.redVotes());blueTotal.setText(""+s.blueVotes());timer.setText(format(s.remaining()));phase.setText(phase(s));
         start.setText(s.running()?"Ⅱ  Пауза":"▶  Старт");start.setDisable(s.finished()||s.remaining()==0);advance.setDisable(s.finished()||s.remaining()==0);timeEdit.setDisable(s.finished());finish.setDisable(s.finished());restart.setDisable(s.finished());swap.setDisable(s.finished()||official!=null);settings.setDisable(s.finished()||official!=null);extra.setDisable(s.finished()||s.running()||s.remaining()>0||s.phase()==Phase.BREAK||(s.phase()==Phase.ROUND&&s.round()<s.config().rounds()));
         sim.setText(simulation?"Симуляция ✓":"Симуляция");
         int[][] counts={{s.redRemarks(),s.blueRemarks()},{s.redWarnings(),s.blueWarnings()}};
@@ -423,7 +423,6 @@ public final class RefereeView extends VBox {
             for(Event e:s.events().reversed().stream().limit(100).toList()){Label entry=label(e.text(),e.corner()==Corner.RED?"ref-red":"ref-blue");HBox row=new HBox(12,label(format(e.secondsRemaining()),"muted"),entry);logRows.getChildren().add(row);}
         }
     }
-    private static void setTitle(Label label,String value){if(!value.equals(label.getText())){label.setText(value);label.setTooltip(value.isEmpty()?null:new Tooltip(value));}}
     private static void setClass(Node node,String css,boolean enabled){if(enabled&&!node.getStyleClass().contains(css))node.getStyleClass().add(css);else if(!enabled)node.getStyleClass().remove(css);}
     static String format(int s){return "%02d:%02d".formatted(s/60,s%60);}
     static String phase(Snapshot s){return switch(s.phase()){case ROUND->"Раунд "+s.round()+" / "+s.config().rounds();case BREAK->"Перерыв";case EXTRA->"Доп. раунд "+s.extra();};}

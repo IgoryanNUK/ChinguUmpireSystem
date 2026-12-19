@@ -23,13 +23,16 @@ public final class MatWorkspace extends CategoryPage {
     private boolean schedulePolling;private long schedulePoll,scheduleVersion;private JsonNode initialFight;
     private Map<String,String> codes=Map.of();
     private UUID activeBracket,activeMatch,activeAttempt;
-    public MatWorkspace(CategoryClient api,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired,UUID mat,String name,Runnable logout){this(api,dark,busy,expired,mat,name,"Выйти",logout);}
+    public MatWorkspace(CategoryClient api,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired,UUID mat,String name,Runnable logout){this(api,dark,busy,expired,mat,name,"Выйти",logout,new LocalFightOrder());}
     public MatWorkspace(CategoryClient api,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired,UUID mat,String name,String exitLabel,Runnable exitAction){
+        this(api,dark,busy,expired,mat,name,exitLabel,exitAction,new LocalFightOrder());
+    }
+    public MatWorkspace(CategoryClient api,BooleanSupplier dark,Consumer<Boolean> busy,Runnable expired,UUID mat,String name,String exitLabel,Runnable exitAction,LocalFightOrder localOrder){
         super(api,dark,busy,expired);this.mat=mat;setPadding(new Insets(10));setSpacing(5);
         referee=new RefereeView(name);
         queue=new BracketsPage(api,dark,busy,expired,false,null,mat);
-        queue.onFight(this::openFight);referee.setQueueView(queue);
-        schedule=new MatFightQueue(this::refreshSchedule, this::openScheduled, this::markNext);referee.setFightQueue(schedule);
+        queue.onFight(this::openFight);queue.onNextFight(this::markNext);referee.setQueueView(queue);
+        schedule=new MatFightQueue(this::refreshSchedule, this::openScheduled,this::reorderFights,localOrder);referee.setFightQueue(schedule);
         Button exit=button(exitLabel,false,()->{if(exitLabel.equals("Выйти")){if(canLeave())exitAction.run();}else exitAction.run();});
         Button refresh=button("⟳",false,this::reload);refresh.setTooltip(new javafx.scene.control.Tooltip("Обновить связь и очередь"));
         referee.addWorkspaceControls(refresh);referee.addWorkspaceExit(exit);getChildren().addAll(referee,notice);VBox.setVgrow(referee,Priority.ALWAYS);
@@ -43,14 +46,19 @@ public final class MatWorkspace extends CategoryPage {
         api.fightQueue(mat).whenComplete((value,error)->javafx.application.Platform.runLater(()->{
             schedulePolling=false;if(disposed)return;if(version!=scheduleVersion){refreshSchedule();return;}
             if(error!=null){message("Не удалось обновить очередь боёв.");return;}
-            schedule.apply(value);
-            if(activeAttempt!=null&&!busy&&CategoryClient.nodes(value.path("fights")).stream().noneMatch(f->Objects.equals(activeMatch,id(f.path("match")))&&"IN_PROGRESS".equals(t(f.path("match"),"status")))){
-                activeAttempt=null;activeBracket=null;activeMatch=null;referee.remoteClosed();message("Бой закрыт или отменён с другого рабочего места.");
+            schedule.apply(value);queue.setNextMatch(uuid(value,"nextMatchId"));
+            if(activeAttempt!=null&&!busy&&CategoryClient.nodes(value.path("fights")).stream().noneMatch(f->Objects.equals(activeMatch,id(f.path("match")))&&"IN_PROGRESS".equals(t(f.path("match"),"status"))&&(!f.has("runningAttemptId")||Objects.equals(activeAttempt,uuid(f,"runningAttemptId"))))){
+                UUID previous=activeBracket;activeAttempt=null;activeBracket=null;activeMatch=null;referee.remoteClosed();queue.reloadSelecting(previous);message("Бой закрыт или отменён с другого рабочего места.");
             }
             referee.setPreparation(schedule.prepared(activeMatch));
         }));
     }
-    private void markNext(UUID match){if(busy||!fresh)return;scheduleVersion++;run(()->api.nextFight(mat,match).thenCompose(v->api.fightQueue(mat)),v->{schedule.apply(v);referee.setPreparation(schedule.prepared(activeMatch));},true);}
+    private void markNext(UUID match){if(busy||!fresh)return;scheduleVersion++;run(()->api.nextFight(mat,match).thenCompose(v->api.fightQueue(mat)),v->{schedule.apply(v);queue.setNextMatch(uuid(v,"nextMatchId"));referee.setPreparation(schedule.prepared(activeMatch));},true);}
+    private void reorderFights(List<UUID> order){
+        if(disposed||busy||!fresh)return;
+        if(!schedule.reorder(order)){message("Список готовых боёв изменился. Перетащите бой повторно.");return;}
+        referee.setPreparation(schedule.prepared(activeMatch));message("");
+    }
     private void openScheduled(JsonNode item){
         if(!fresh||busy)return;UUID bracket=id(item.path("bracket")),match=id(item.path("match"));
         run(()->api.bracket(bracket),v->{var m=CategoryClient.nodes(v.path("matches")).stream().filter(x->id(x).equals(match)).findFirst().orElse(null);if(m==null){message("Бой больше не доступен.");refreshSchedule();return;}var payload=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();payload.set("detail",v);payload.set("match",m);openFight(payload);},false);
@@ -80,27 +88,29 @@ public final class MatWorkspace extends CategoryPage {
         if(!referee.readyForOfficial())return;
         var input=Map.of("redEntryId",t(m,"redEntryId"),"blueEntryId",t(m,"blueEntryId"),"parameters",tul?Map.of("discipline","TUL","judgeCount",5):Map.of("roundCount",config.rounds(),"roundDurationSeconds",config.roundSeconds(),"breakDurationSeconds",config.breakSeconds(),"extraRoundDurationSeconds",config.extraSeconds()));
         boolean recover=t(m,"status").equals("IN_PROGRESS");
-        if(recover&&!ask("Бой уже открыт","На сервере есть незавершённая попытка. Локальный счёт и таймер не восстанавливаются. Отменить эту попытку и начать заново?","Начать заново"))return;
-        run(()->{
+        // Read the exact running attempt before asking for confirmation. Recovery
+        // must never cancel a different bout attempt created during the dialog.
+        Consumer<UUID> launch=expected->run(()->{
             CompletableFuture<?> control=takeover?api.takeMatControl(mat):CompletableFuture.completedFuture(null);
-            CompletableFuture<JsonNode> start;
-            if(recover)start=control.thenCompose(c->api.attempts(bracket,match)).thenCompose(attempts->{
-                var old=attempts.stream().filter(a->t(a,"status").equals("IN_PROGRESS")).findFirst().orElseThrow(()->new IllegalArgumentException("Попытка уже изменена. Обновите пульку."));
-                return api.cancelAttempt(bracket,match,id(old)).thenCompose(v->api.start(bracket,match,input));
-            });else start=control.thenCompose(c->api.start(bracket,match,input));
-            return start;
+            if(recover)return control.thenCompose(c->api.recoverFight(bracket,match,expected)).thenCompose(v->api.start(bracket,match,input));
+            return control.thenCompose(c->api.start(bracket,match,input));
         },attempt->{
             activeBracket=bracket;activeMatch=match;activeAttempt=id(attempt);scheduleVersion++;
-            String caption="Пулька №"+t(header,"number")+" · Бой №"+t(m,"number");
-            if(tul)referee.beginTul(new Participant(fio(r),club(r)),new Participant(fio(b),club(b)),caption,this::finishTul,()->cancelOfficial(referee::tulCommitted));
+            String caption=t(header,"categoryName");
+            if(tul)referee.beginTul(new Participant(fio(r),club(r)),new Participant(fio(b),club(b)),caption,new ru.cus.client.ui.referee.ScoreboardWindow.Prepared(caption,fio(r),fio(b),t(r,"clubName"),t(b,"clubName")),this::finishTul,()->cancelOfficial(referee::tulCommitted));
             else referee.beginOfficial(new Participant(fio(r),club(r)),new Participant(fio(b),club(b)),config,
-                "Пулька №"+t(header,"number")+" · Бой №"+t(m,"number"),t(header,"format").equals("ROUND"),
+                caption,t(header,"format").equals("ROUND"),
                 new RefereeView.OfficialActions(){
                     @Override public void finish(Outcome outcome,Snapshot snapshot,String reason,Runnable committed){finishOfficial(outcome,snapshot,reason,committed);}
                     @Override public void cancel(Runnable committed){cancelOfficial(committed);}
                 });
             referee.setPreparation(schedule.prepared(activeMatch));refreshSchedule();message("");
         },true);
+        if(recover)run(()->api.attempts(bracket,match),attempts->{
+            UUID expected=attempts.stream().filter(a->"IN_PROGRESS".equals(t(a,"status"))).map(RegistryUi::id).findFirst().orElse(null);
+            if(ask("Бой уже открыт","На сервере есть незавершённая попытка. Локальный счёт и таймер не восстанавливаются. Отменить эту попытку и начать заново?","Начать заново"))launch.accept(expected);
+        },false);
+        else launch.accept(null);
     }
     private static String club(JsonNode p){String c=t(p,"clubName"),coach=t(p,"coachName");return coach.isBlank()?c:c+" · "+coach;}
     static Config config(JsonNode node){
@@ -110,10 +120,10 @@ public final class MatWorkspace extends CategoryPage {
             node.path("breakDurationSeconds").asInt(defaults.breakSeconds()),defaults.extraSeconds());
     }
     static Map<String,Object> submission(Outcome chosen,Snapshot snapshot,String reason){return FightSubmission.submission(chosen,snapshot,reason);}
-    static Map<String,Object> tulSubmission(List<String> votes){return FightSubmission.tulSubmission(votes);}
-    private void finishTul(List<String> votes){
+    static Map<String,Object> tulSubmission(int red,int blue){return FightSubmission.tulSubmission(red,blue);}
+    private void finishTul(int red,int blue){
         if(activeAttempt==null||busy)return;
-        try{submitResult(tulSubmission(votes),referee::tulCommitted);}catch(IllegalArgumentException ex){message(ex.getMessage());}
+        try{submitResult(tulSubmission(red,blue),referee::tulCommitted);}catch(IllegalArgumentException ex){message(ex.getMessage());}
     }
     private void finishOfficial(Outcome outcome,Snapshot snapshot,String reason,Runnable committed){
         if(activeAttempt==null||busy)return;
@@ -137,7 +147,7 @@ public final class MatWorkspace extends CategoryPage {
             v->complete(committed,"Бой отменён."),true);
     }
     private void complete(Runnable committed,String msg){
-        activeAttempt=null;activeBracket=null;activeMatch=null;scheduleVersion++;committed.run();referee.setPreparation(null);queue.reload();refreshSchedule();message(msg);
+        UUID previous=activeBracket;activeAttempt=null;activeBracket=null;activeMatch=null;scheduleVersion++;committed.run();queue.reloadSelecting(previous);refreshSchedule();message(msg);
     }
     @Override public void poll(){super.poll();queue.poll();if(System.currentTimeMillis()-schedulePoll>3000)refreshSchedule();}
     @Override public boolean canLeave(){return super.canLeave()&&queue.canLeave()&&referee.canExitManaged();}

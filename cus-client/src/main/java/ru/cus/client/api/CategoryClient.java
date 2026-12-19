@@ -54,6 +54,7 @@ public final class CategoryClient {
     public CompletableFuture<JsonNode> start(UUID bracket,UUID match,Object input){return request("brackets/"+bracket+"/matches/"+match+"/attempts","POST",input,201);}
     public CompletableFuture<List<JsonNode>> attempts(UUID bracket,UUID match){return list("brackets/"+bracket+"/matches/"+match+"/attempts");}
     public CompletableFuture<JsonNode> finish(UUID bracket,UUID match,UUID attempt,Object input){return request("brackets/"+bracket+"/matches/"+match+"/attempts/"+attempt+"/finish","POST",input,200);}
+    public CompletableFuture<JsonNode> recoverFight(UUID bracket,UUID match,UUID expectedAttempt){var body=new HashMap<String,Object>();body.put("expectedAttemptId",expectedAttempt);return request("brackets/"+bracket+"/matches/"+match+"/recover","POST",body,200);}
     public CompletableFuture<JsonNode> cancelAttempt(UUID bracket,UUID match,UUID attempt){return request("brackets/"+bracket+"/matches/"+match+"/attempts/"+attempt+"/cancel","POST",null,200);}
     public CompletableFuture<JsonNode> resetPreview(UUID bracket,UUID match){return request("brackets/"+bracket+"/matches/"+match+"/reset-preview","GET",null,200);}
     public CompletableFuture<JsonNode> resetFight(UUID bracket,UUID match,List<UUID> accepted,List<UUID> retired){return request("brackets/"+bracket+"/matches/"+match+"/reset","POST",Map.of("acceptedAttemptIds",accepted,"retireMatchIds",retired,"reason","Повторное проведение боя"),200);}

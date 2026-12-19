@@ -4,6 +4,7 @@ Requires Python 3.9+. On Windows, finds or downloads a private JDK 21, Maven and
 Target machine needs none of these. Also supports Linux cross-compilation with local build tools.
 """
 import argparse
+import base64
 import hashlib
 import os
 from pathlib import Path
@@ -31,12 +32,35 @@ JDK_URL = ("https://github.com/adoptium/temurin21-binaries/releases/download/"
            "jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip")
 JDK_SHA = "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2"
 
+CH340_FILES = {
+    "CH341M64.sys": "8f4b63a7366f1d71ce1a4740488485d3cfba80eb13a0aec619e11ec917df8dd0",
+    "CH341PORTS.DLL": "7e2169a614c608475921c45ca9d73ad63cb3bc82b2198197e6aecb969b9ed0e4",
+    "CH341PORTSA64.DLL": "16ad9a058df6b58ce8259e086275b81f663f43202a2b7f0da7a634c356203e1d",
+    "CH341PT.DLL": "4fae54a4cc5cbfd5bd0a59b6aff3f888bebeb3c78521dadcdd1247b40012c580",
+    "CH341PTA64.DLL": "9f8b6dbe2b81a720184f0a0a269e17a90ed6da9ecbb3fa3d9fa32d2b95ab1adc",
+    "CH341S64.sys": "a8cb7cf5050f9d14106b27d45d50dfb85f6cb119c0e871e673743ad62ecaeed0",
+    "CH341SER.CAT": "b44f551843d0e36319ab4e911d4579a866b175201980daa9e8973919ad3fb1fe",
+    "CH341SER.INF": "fb573086ee1b6f65d68a330cc4b48350439e3327c85292fc455b3588dff053a3",
+    "CH341SER.sys": "2e8a6011677450461adc019a3bcc1829424924cf0ee91906ce0e05ccecff370f",
+}
+
 def sha256(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+def stage_ch340(payload):
+    source = HERE / "drivers" / "ch340"
+    destination = payload / "drivers" / "ch340"
+    destination.mkdir(parents=True)
+    for name, expected in CH340_FILES.items():
+        path = source / name
+        if not path.is_file() or sha256(path) != expected:
+            raise RuntimeError(f"Драйвер CH340 повреждён или отсутствует: {path}. "
+                               "Повторно распакуйте архив обновления установщика.")
+        shutil.copy2(path, destination / name)
 
 def acquire(cache, name, url, expected):
     target = cache / name
@@ -108,7 +132,8 @@ def verify_repository():
         "cus-client/src/main/java/ru/cus/client/server/BundledPostgres.java",
         "cus-client/src/main/java/ru/cus/client/server/InstallerGuard.java",
         "installer/windows/setup.nsi", "installer/windows/launcher.nsi",
-        "installer/windows/chingu.ico", "installer/windows/wizard.bmp"
+        "installer/windows/chingu.ico", "installer/windows/wizard.bmp",
+        "installer/windows/install-ch340.ps1"
     ]
     missing = [name for name in required if not (REPO / name).is_file()]
     if missing:
@@ -247,12 +272,13 @@ def main():
     if payload.exists():
         shutil.rmtree(payload)
     payload.mkdir()
+    stage_ch340(payload)
 
     deps = REPO / "cus-client" / "target" / "windows-dependencies"
     if not args.skip_maven:
         if deps.exists():
             shutil.rmtree(deps)
-        execute(args.maven, "-B", "-ntp", "-DskipTests", "-Djavafx.platform=win", "install", env=env)
+        execute(args.maven, "-B", "-ntp", "-DskipTests", "-Djavafx.platform=win", "clean", "install", env=env)
         execute(args.maven, "-B", "-ntp", "-f", REPO / "cus-client" / "pom.xml",
                 "-Djavafx.platform=win", "dependency:copy-dependencies", "-DincludeScope=runtime",
                 f"-DoutputDirectory={deps}", env=env)
@@ -281,7 +307,10 @@ def main():
     prefix = "/" if os.name == "nt" else "-"
     out = build / f"Chingu-Umpire-System-Setup-{VERSION}-x64.exe"
     execute(args.makensis, prefix + "V3", prefix + "DPAYLOAD=" + str(payload), prefix + "DHOST_PATH_SEP=" + os.sep, "launcher.nsi", cwd=HERE)
+    driver_command = base64.b64encode((HERE / "install-ch340.ps1").read_text(
+        encoding="utf-8").encode("utf-16-le")).decode("ascii")
     execute(args.makensis, prefix + "V3", prefix + "DPAYLOAD=" + str(payload), prefix + "DHOST_PATH_SEP=" + os.sep,
+            prefix + "DCH340_DRIVER_COMMAND=" + driver_command,
             prefix + "DOUTPUT=" + str(out), "setup.nsi", cwd=HERE)
     print(f"Installer: {out}\nSHA256: {sha256(out)}", flush=True)
 

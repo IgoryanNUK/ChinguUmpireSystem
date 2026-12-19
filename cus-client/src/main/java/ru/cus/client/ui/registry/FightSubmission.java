@@ -22,10 +22,10 @@ final class FightSubmission {
         if(!decision.equals("JUDGES")&&(reason==null||reason.isBlank()))throw new IllegalArgumentException("Укажите причину решения.");
         Map<String,Object> body=new LinkedHashMap<>();body.put("outcome",outcome);body.put("redScore",red);body.put("blueScore",blue);body.put("decisionType",decision);body.put("fought",true);body.put("comment",reason==null||reason.isBlank()?null:reason);body.put("judges",judges);return body;
     }
-    static Map<String,Object> tulSubmission(List<String> votes){
-        if(votes==null||votes.size()!=5||votes.stream().anyMatch(v->!"RED".equals(v)&&!"BLUE".equals(v)))throw new IllegalArgumentException("Нужно выставить пять флажков.");
-        List<Map<String,Object>> judges=new ArrayList<>();int red=0;
-        for(int i=0;i<5;i++){String v=votes.get(i);if(v.equals("RED"))red++;judges.add(Map.of("judgeNumber",i+1,"vote",v));}
-        return Map.of("outcome",red>=3?"RED_WIN":"BLUE_WIN","redScore",red,"blueScore",5-red,"decisionType","JUDGES","fought",true,"judges",judges);
+    static Map<String,Object> tulSubmission(int red,int blue){
+        if(red<0||blue<0||red+blue!=5)throw new IllegalArgumentException("Сумма голосов должна быть равна пяти.");
+        // Only the totals were entered. Do not invent individual judges' votes.
+        return Map.of("outcome",red>blue?"RED_WIN":"BLUE_WIN","redScore",red,"blueScore",blue,
+            "decisionType","JUDGES","fought",true,"judges",List.of());
     }
 }

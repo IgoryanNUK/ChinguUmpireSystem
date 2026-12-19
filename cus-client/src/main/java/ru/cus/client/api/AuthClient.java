@@ -289,7 +289,12 @@ public final class AuthClient {
                             case "Mat is disabled" -> "Доянг отключён.";
                             case "Next match must be ready on this mat" -> "Следующим можно отметить только готовый бой этого доянга.";
                             case "Mat already controlled; explicitly take control before changing bouts" -> "Доянг управляется другим сеансом. Повторно откройте бой и подтвердите переход управления.";
-                            case "Tul requires five flags and a winner","Tul requires five individual flags" -> "Для туль необходимо выставить пять флажков.";
+                            case "Another match is running in this bracket", "Another match is running on this mat" -> "На доянге уже есть незавершённый бой. Откройте его и начните заново либо снимите с боя в распределении.";
+                            case "Match is not READY" -> "Бой уже изменился. Обновите сетку или откройте незавершённую попытку.";
+                            case "Attempt is not running", "Only running attempts can be cancelled" -> "Попытка уже завершена или отменена. Обновите данные.";
+                            case "Running match changed; refresh" -> "Активная попытка уже изменилась. Обновите данные.";
+                            case "Accepted result must not be cancelled" -> "Принятый результат защищён; используйте исправление или повтор.";
+                            case "Tul requires five flags and a winner","Tul requires five individual flags" -> "Сумма голосов в туль должна быть равна пяти; ничья невозможна.";
                             case "Provide valid judge votes for discipline" -> "Количество голосов не соответствует дисциплине.";
                             case "Cancel dependent running attempt first" -> "Сначала отмените зависимый активный бой.";
                             case "Bracket is closed; reopen submitted bracket explicitly" -> "Пулька закрыта. Сданную пульку можно открыть только явным переоткрытием.";
@@ -318,7 +323,7 @@ public final class AuthClient {
         path=path.split("\\?",2)[0];
         return (method.equals("PUT")&&path.contains("/category-rules/"))||method.equals("GET")&&(path.equals("/tournaments")||path.equals("/tournaments/trash")||path.equals("/disciplines")
                 ||path.endsWith("/brackets")||path.endsWith("/mats")||path.endsWith("/access-grants")||path.endsWith("/clubs")||path.endsWith("/coaches")
-                ||path.endsWith("/athletes")||path.endsWith("/entries")||path.endsWith("/disciplines")||path.endsWith("/category-rules")||path.endsWith("/bout-rules")||path.endsWith("/revisions"));
+                ||path.endsWith("/athletes")||path.endsWith("/entries")||path.endsWith("/disciplines")||path.endsWith("/category-rules")||path.endsWith("/bout-rules")||path.endsWith("/revisions")||path.endsWith("/attempts"));
     }
     private static Role role(JsonNode n) { try { return Role.valueOf(required(n,"role")); } catch (IllegalArgumentException ex) { throw protocolError(); } }
     private static Identity identity(JsonNode n) {

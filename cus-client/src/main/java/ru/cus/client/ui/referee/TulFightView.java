@@ -1,36 +1,53 @@
 package ru.cus.client.ui.referee;
 
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import ru.cus.scoring.FightEngine.Participant;
-import java.util.*;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
-/** Five flags, no timer or scoring hardware. A result is accepted only with all five votes. */
+/** Same corner composition as sparring, only the total of five votes is entered. */
 final class TulFightView extends VBox {
-    private final String[] votes=new String[5];
-    private final Label totals=new Label("0 : 0");
+    private final Label blueTotal=new Label("—"),redTotal=new Label("—");
     private final Button finish=new Button("Сохранить результат");
-    TulFightView(Participant red,Participant blue,String context,Consumer<List<String>> submit,Runnable cancel){
-        super(13);setAlignment(Pos.TOP_CENTER);setPadding(new javafx.geometry.Insets(15));setMinSize(0,0);
-        Label heading=new Label(context+" · Туль");heading.getStyleClass().add("section-title");
-        VBox left=participant(blue,"ref-blue"),right=participant(red,"ref-red");HBox corners=new HBox(12,left,right);corners.setAlignment(Pos.CENTER);for(VBox v:List.of(left,right)){HBox.setHgrow(v,Priority.ALWAYS);v.setMaxWidth(Double.MAX_VALUE);v.setMinWidth(0);}
-        totals.getStyleClass().add("tul-votes");
-        GridPane grid=new GridPane();grid.setHgap(20);grid.setVgap(8);grid.setAlignment(Pos.CENTER);
-        Label blueSide=new Label("Синий"),redSide=new Label("Красный");blueSide.getStyleClass().add("ref-blue");redSide.getStyleClass().add("ref-red");grid.add(blueSide,0,0);grid.add(redSide,2,0);
-        for(int i=0;i<5;i++){
-            int index=i;ToggleGroup group=new ToggleGroup();
-            ToggleButton b=flag("BLUE","tul-flag-blue",group),r=flag("RED","tul-flag-red",group);
-            b.setAccessibleText("Судья "+(i+1)+": синий");r.setAccessibleText("Судья "+(i+1)+": красный");
-            group.selectedToggleProperty().addListener((o,old,now)->{votes[index]=now==null?null:(String)now.getUserData();update();});
-            Label judge=new Label("Судья "+(i+1));grid.addRow(i+1,b,judge,r);
+    private int blue=-1,red=-1;
+    TulFightView(Participant redAthlete,Participant blueAthlete,String context,BiConsumer<Integer,Integer> submit,Runnable cancel){
+        super(14);setPadding(new Insets(12));setMinSize(0,0);setAlignment(Pos.TOP_CENTER);
+        Label heading=label(context,"section-title");heading.setWrapText(true);heading.setAlignment(Pos.CENTER);
+        VBox left=corner(redAthlete,redTotal,"ref-red-panel",true),right=corner(blueAthlete,blueTotal,"ref-blue-panel",false);
+        Label scoreHeading=label("Итоговый счёт","ref-phase");
+        GridPane options=new GridPane();options.setHgap(7);options.setVgap(7);options.setAlignment(Pos.CENTER);
+        ToggleGroup group=new ToggleGroup();
+        for(int i=0;i<3;i++){
+            int r=5-i,b=i;
+            options.add(choice(r,b,group,"ref-red"),0,i);
+            options.add(choice(b,r,group,"ref-blue"),1,i);
         }
-        finish.getStyleClass().add("primary-button");finish.setDisable(true);finish.setOnAction(e->{if(Arrays.stream(votes).allMatch(Objects::nonNull))submit.accept(List.copyOf(Arrays.asList(votes)));});
-        Button abandon=new Button("Отменить бой");abandon.getStyleClass().add("quiet-button");abandon.setOnAction(e->cancel.run());HBox actions=new HBox(12,abandon,finish);actions.setAlignment(Pos.CENTER);
-        getChildren().addAll(heading,corners,totals,grid,actions);
+        group.selectedToggleProperty().addListener((o,old,next)->{
+            if(next==null){blue=red=-1;blueTotal.setText("—");redTotal.setText("—");finish.setDisable(true);return;}
+            int[] n=(int[])next.getUserData();red=n[0];blue=n[1];blueTotal.setText(""+blue);redTotal.setText(""+red);finish.setDisable(false);
+        });
+        VBox control=new VBox(12,scoreHeading,options);control.setAlignment(Pos.CENTER);control.getStyleClass().add("ref-clock");control.setMinWidth(0);
+        GridPane hero=new GridPane();hero.setHgap(12);hero.setMinSize(0,0);
+        for(double w:new double[]{35,30,35}){ColumnConstraints col=new ColumnConstraints();col.setPercentWidth(w);col.setMinWidth(0);col.setHgrow(Priority.ALWAYS);hero.getColumnConstraints().add(col);}
+        RowConstraints height=new RowConstraints();height.setVgrow(Priority.ALWAYS);hero.getRowConstraints().add(height);
+        hero.addRow(0,left,control,right);VBox.setVgrow(hero,Priority.ALWAYS);
+        finish.getStyleClass().add("primary-button");finish.setDisable(true);finish.setOnAction(e->{if(red>=0&&blue>=0)submit.accept(red,blue);});
+        Button abandon=new Button("Отменить бой");abandon.getStyleClass().add("quiet-button");abandon.setOnAction(e->cancel.run());
+        HBox actions=new HBox(12,abandon,finish);actions.setAlignment(Pos.CENTER_RIGHT);
+        VBox layout=new VBox(14,heading,hero,actions);layout.setMinHeight(330);VBox.setVgrow(hero,Priority.ALWAYS);
+        ScrollPane scroll=new ScrollPane(layout);scroll.setFitToWidth(true);scroll.setFitToHeight(true);scroll.getStyleClass().add("ref-match-scroll");VBox.setVgrow(scroll,Priority.ALWAYS);
+        getChildren().add(scroll);
     }
-    private static VBox participant(Participant p,String color){Label name=new Label(p.name()),club=new Label(p.club());name.getStyleClass().addAll("section-title",color);name.setWrapText(true);club.setWrapText(true);club.getStyleClass().add("muted");VBox v=new VBox(4,name,club);v.setAlignment(Pos.CENTER);return v;}
-    private static ToggleButton flag(String vote,String style,ToggleGroup group){ToggleButton b=new ToggleButton("⚑");b.setUserData(vote);b.setToggleGroup(group);b.getStyleClass().addAll("tul-flag",style);return b;}
-    private void update(){long blue=Arrays.stream(votes).filter("BLUE"::equals).count(),red=Arrays.stream(votes).filter("RED"::equals).count();totals.setText(blue+" : "+red);finish.setDisable(blue+red!=5);}
+    private static VBox corner(Participant p,Label score,String css,boolean red){
+        MarqueeText name=new MarqueeText(p.name(),22,true,red?"tul-marquee-red":"tul-marquee-blue"),club=new MarqueeText(p.club(),15,false,"tul-marquee-club");
+        score.getStyleClass().addAll("ref-total",red?"ref-red":"ref-blue","tul-total");
+        StackPane number=new StackPane(score);number.setMinHeight(105);VBox.setVgrow(number,Priority.ALWAYS);
+        VBox v=new VBox(5,name,club,number);v.setAlignment(Pos.TOP_CENTER);v.getStyleClass().addAll("ref-corner",css);v.setMinWidth(0);v.setMaxSize(Double.MAX_VALUE,Double.MAX_VALUE);return v;
+    }
+    private static ToggleButton choice(int red,int blue,ToggleGroup group,String css){
+        ToggleButton b=new ToggleButton(red+" : "+blue);b.getStyleClass().addAll("tul-result-option",css);b.setUserData(new int[]{red,blue});b.setToggleGroup(group);b.setAccessibleText("Красный "+red+", синий "+blue);b.setMaxWidth(Double.MAX_VALUE);GridPane.setHgrow(b,Priority.ALWAYS);return b;
+    }
+    private static Label label(String text,String... css){Label l=new Label(text);l.getStyleClass().addAll(css);return l;}
 }

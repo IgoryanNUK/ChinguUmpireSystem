@@ -63,7 +63,7 @@ public class MatchService {
     });}
     static int judgeCount(JdbcTemplate db,BracketService.Header h){return "TUL".equals(db.queryForObject("SELECT code FROM disciplines WHERE id=?",String.class,h.disciplineId()))?5:4;}
     private BracketService.Header editableResult(JdbcTemplate db,UUID id){var h=brackets.header(db,id);if(h.status()==BracketService.Status.CANCELLED)throw ApiException.conflict("Bracket is closed");return h;}
-    private static void validateJudges(Score s,List<Judge> js,int count){if(js==null||js.isEmpty()){if(count==5&&s.fought()&&s.decisionType()==Decision.JUDGES)throw ApiException.bad("Tul requires five individual flags");return;}if(!s.fought()||s.decisionType()!=Decision.JUDGES||js.size()!=count)throw ApiException.bad("Individual judges must match discipline");var seen=new HashSet<Integer>();int red=0,blue=0;for(var j:js){if(j==null||j.judgeNumber<1||j.judgeNumber>count||!seen.add(j.judgeNumber)||j.vote==null||(count==5&&j.vote==Vote.DRAW)||(j.redPoints==null)!=(j.bluePoints==null))throw ApiException.bad("Invalid judge data");if(j.redPoints!=null&&(j.redPoints<0||j.bluePoints<0||j.vote!=(j.redPoints>j.bluePoints?Vote.RED:j.redPoints<j.bluePoints?Vote.BLUE:Vote.DRAW)))throw ApiException.bad("Judge vote does not match points");if(j.vote==Vote.RED)red++;if(j.vote==Vote.BLUE)blue++;}if(red!=s.redScore()||blue!=s.blueScore())throw ApiException.bad("Individual votes do not match result");}
+    static void validateJudges(Score s,List<Judge> js,int count){if(js==null||js.isEmpty())return;if(!s.fought()||s.decisionType()!=Decision.JUDGES||js.size()!=count)throw ApiException.bad("Individual judges must match discipline");var seen=new HashSet<Integer>();int red=0,blue=0;for(var j:js){if(j==null||j.judgeNumber<1||j.judgeNumber>count||!seen.add(j.judgeNumber)||j.vote==null||(count==5&&j.vote==Vote.DRAW)||(j.redPoints==null)!=(j.bluePoints==null))throw ApiException.bad("Invalid judge data");if(j.redPoints!=null&&(j.redPoints<0||j.bluePoints<0||j.vote!=(j.redPoints>j.bluePoints?Vote.RED:j.redPoints<j.bluePoints?Vote.BLUE:Vote.DRAW)))throw ApiException.bad("Judge vote does not match points");if(j.vote==Vote.RED)red++;if(j.vote==Vote.BLUE)blue++;}if(red!=s.redScore()||blue!=s.blueScore())throw ApiException.bad("Individual votes do not match result");}
     public Attempt finish(JdbcTemplate db,UUID bracket,UUID matchId,UUID id,FinishInput body){return tx(db,()->{
         var h=editable(db,bracket);var m=match(db,bracket,matchId);var a=attempt(db,bracket,matchId,id);if(!a.status.equals("IN_PROGRESS")||m.status()!=State.IN_PROGRESS)throw ApiException.conflict("Attempt is not running");if(body==null||body.fought==null)throw ApiException.bad("fought is required");
         int count=judgeCount(db,h);Score s;try{s=MatchEngine.validate(h.format(),m.pair().stage(),new Score(body.outcome,body.redScore,body.blueScore,body.decisionType,body.fought,body.comment),count);}catch(IllegalArgumentException ex){throw ApiException.bad(ex.getMessage());}validateJudges(s,body.judges,count);
@@ -72,6 +72,32 @@ public class MatchService {
         db.update("UPDATE match_attempts SET status='FINISHED',finished_at=now() WHERE id=?",id);db.update("UPDATE matches SET status='COMPLETED',accepted_attempt_id=? WHERE id=?",id,matchId);sync(db,bracket);return attempt(db,bracket,matchId,id);
     });}
     public Attempt cancel(JdbcTemplate db,UUID bracket,UUID matchId,UUID id){return tx(db,()->{editable(db,bracket);var a=attempt(db,bracket,matchId,id);if(!a.status.equals("IN_PROGRESS"))throw ApiException.conflict("Only running attempts can be cancelled");db.update("UPDATE match_attempts SET status='CANCELLED',finished_at=now() WHERE id=?",id);db.update("UPDATE matches SET status='READY' WHERE id=?",matchId);sync(db,bracket);return attempt(db,bracket,matchId,id);});}
+    public record RecoveryInput(UUID expectedAttemptId) {}
+    /** Authorized organizer recovery. Does not require a live mat session.
+     * The expected attempt protects a newly started fight against stale UI actions. */
+    public BracketService.View recover(JdbcTemplate db,LocalDate date,UUID bracket,UUID matchId,RecoveryInput body){return tx(db,()->{
+        var h=editable(db,bracket);var m=match(db,bracket,matchId);
+        if(m.status()!=State.IN_PROGRESS||body==null)throw ApiException.conflict("Running match changed; refresh");
+        var running=db.query("SELECT id FROM match_attempts WHERE match_id=? AND status='IN_PROGRESS'",(r,i)->r.getObject(1,UUID.class),matchId);
+        UUID actual=running.isEmpty()?null:running.getFirst();
+        if(running.size()>1||!Objects.equals(actual,body.expectedAttemptId()))throw ApiException.conflict("Running match changed; refresh");
+        if(actual!=null){
+            if(Objects.equals(actual,m.attemptId()))throw ApiException.conflict("Accepted result must not be cancelled");
+            db.update("UPDATE match_attempts SET status='CANCELLED',finished_at=now() WHERE id=? AND status='IN_PROGRESS'",actual);
+        }
+        // Also repairs an orphan IN_PROGRESS flag with no running attempt.
+        // sync derives READY/WAITING/COMPLETED from the graph and accepted results.
+        db.update("UPDATE matches SET status='READY' WHERE id=? AND status='IN_PROGRESS'",matchId);
+        sync(db,bracket);
+        if(h.matId()!=null){
+            db.update("""
+                UPDATE mats SET controller_session_id=NULL WHERE id=?
+                AND controller_session_id IN (SELECT s.id FROM access_sessions s LEFT JOIN access_grants g ON g.id=s.grant_id WHERE s.grant_id IS NULL OR g.role='CHIEF_JUDGE')
+                AND NOT EXISTS (SELECT 1 FROM brackets b JOIN matches f ON f.bracket_id=b.id WHERE b.mat_id=? AND f.status='IN_PROGRESS')
+                """,h.matId(),h.matId());
+        }
+        return brackets.get(db,date,bracket);
+    });}
     private static boolean done(BracketService.RawMatch m){return m.status()==State.COMPLETED||m.status()==State.BYE;}
     record Group(List<UUID> entries) {}
     private static List<Group> groups(List<Standing> rows){var out=new ArrayList<Group>();for(int i=0;i<rows.size();){int j=i+1;while(j<rows.size()&&rows.get(j).place()==rows.get(i).place())j++;out.add(new Group(rows.subList(i,j).stream().map(Standing::entryId).toList()));i=j;}return out;}

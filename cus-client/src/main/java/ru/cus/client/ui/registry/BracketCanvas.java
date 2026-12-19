@@ -29,6 +29,8 @@ final class BracketCanvas {
         final java.util.function.Consumer<UUID> corners;
         final java.util.function.Consumer<JsonNode> fight,repeat,correct;
         final Map<UUID,List<VBox>> rows=new HashMap<>();
+        java.util.function.Consumer<UUID> markNext;
+        UUID nextMatch;
         UUID selected;
         Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight){this(swap,corners,fight,null,null);}
         Editor(java.util.function.BiConsumer<UUID,UUID> swap,java.util.function.Consumer<UUID> corners,java.util.function.Consumer<JsonNode> fight,java.util.function.Consumer<JsonNode> repeat){this(swap,corners,fight,repeat,null);}
@@ -66,12 +68,20 @@ final class BracketCanvas {
         Label heading=label(("BRONZE".equals(t(m,"stage"))?"За бронзу · ":"")+"№"+t(m,"number"),"muted");
         Label status=WorkflowStatus.match(m);
         HBox top=row(heading,space(),status);
+        if(editor!=null&&editor.markNext!=null&&"READY".equals(t(m,"status"))){top.getChildren().add(nextStar(m,editor.nextMatch,editor.markNext));}
         if(editor!=null&&editor.corners!=null){Button swap=mini("⇄",()->editor.corners.accept(id(m)));swap.setTooltip(new Tooltip("Поменять красный и синий углы этого боя"));top.getChildren().add(swap);}
         if(editor!=null&&editor.fight!=null&&List.of("READY","IN_PROGRESS").contains(t(m,"status"))){Button open=mini(t(m,"status").equals("IN_PROGRESS")?"Открыть":"Бой",()->editor.fight.accept(m));top.getChildren().add(open);}
         if(editor!=null&&editor.repeat!=null&&canRepeat(m)){Button repeat=mini("↻",()->editor.repeat.accept(m));repeat.setTooltip(new Tooltip("Провести бой повторно"));top.getChildren().add(repeat);}
         if(editor!=null&&editor.correct!=null&&canCorrect(m)){Button correct=mini("✎",()->editor.correct.accept(m));correct.setTooltip(new Tooltip("Исправить результат"));top.getChildren().add(correct);}
         VBox v=new VBox(2,top,cornerBox(m,"red",a,editor),cornerBox(m,"blue",a,editor));
         v.getStyleClass().add("bracket-node");v.setMinWidth(0);return v;
+    }
+    static Button nextStar(JsonNode m,UUID marked,java.util.function.Consumer<UUID> action){
+        UUID key=id(m);boolean selected=key.equals(marked);
+        Button star=mini(selected?"★":"☆",()->action.accept(selected?null:key));
+        star.getStyleClass().add("next-star");if(selected)star.getStyleClass().add("marked");
+        star.setTooltip(new Tooltip(selected?"Снять отметку следующего боя":"Отметить следующим боем на доянге"));
+        star.setAccessibleText(star.getTooltip().getText());return star;
     }
     static boolean canRepeat(JsonNode m){return m!=null&&("IN_PROGRESS".equals(t(m,"status"))||"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank());}
     static boolean canCorrect(JsonNode m){return m!=null&&"COMPLETED".equals(t(m,"status"))&&!t(m,"acceptedAttemptId").isBlank();}

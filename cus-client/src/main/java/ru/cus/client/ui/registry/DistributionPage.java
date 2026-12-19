@@ -98,7 +98,13 @@ public final class DistributionPage extends CategoryPage {
         javafx.scene.Node heading=wrap(name,"section-title");
         if(mat!=null&&openMat!=null){Button link=new Button(name+"  ›");link.getStyleClass().add("mat-link");link.setTooltip(new Tooltip("Открыть рабочее место доянга"));link.setOnAction(e->{if(fresh&&!busy)openMat.accept(mat);});heading=link;}
         VBox col=surface(row(heading,space(),countLabel),wrap(mat==null?"Готовые и отозванные пульки":mat.path("controllerConnected").asBoolean()?"Подключён":"Свободен","muted"));
-        queue.stream().filter(b->activeMatches.containsKey(id(b))).forEach(b->col.getChildren().add(wrap("Идёт №"+t(b,"number")+" / бой №"+activeMatches.get(id(b)),"work-warning")));col.getChildren().add(scroll(body));
+        queue.stream().filter(b->activeMatches.containsKey(id(b))).forEach(b->{
+            Label running=wrap((mat!=null&&!mat.path("controllerConnected").asBoolean()?"Незавершён":"Идёт")+" №"+t(b,"number")+" / бой №"+activeMatches.get(id(b)),"work-warning");
+            Button recover=button("Снять с боя",false,()->recover(b));
+            recover.getStyleClass().add("destructive-action");
+            recover.setTooltip(new Tooltip("Отменить только незавершённую попытку, сохранив пульку"));
+            col.getChildren().add(new FlowPane(5,4,running,recover));
+        });col.getChildren().add(scroll(body));
         col.setMinWidth(225);col.setPrefWidth(300);HBox.setHgrow(col,Priority.ALWAYS);
         col.setOnDragOver(e->{JsonNode h=dragged(e.getDragboard());if(!busy&&fresh&&(mat==null?canRecall(h):canAssign(h))&&!Objects.equals(t(h,"matId"),mat==null?"":t(mat,"id"))){e.acceptTransferModes(TransferMode.MOVE);if(!col.getStyleClass().contains("drop-target"))col.getStyleClass().add("drop-target");}e.consume();});
         col.setOnDragExited(e->col.getStyleClass().remove("drop-target"));
@@ -117,6 +123,17 @@ public final class DistributionPage extends CategoryPage {
         var ids=new ArrayList<>(queue(mat).stream().map(RegistryUi::id).toList());int i=ids.indexOf(id(b)),j=i+delta;if(i<0||j<0||j>=ids.size())return;Collections.swap(ids,i,j);write(()->api.queue(UUID.fromString(mat),ids),"Приоритет изменён.");}
     private void reorderBefore(JsonNode source,JsonNode target,boolean after){String mat=t(source,"matId");if(mat.isBlank()||!fresh||busy)return;
         var ids=new ArrayList<>(queue(mat).stream().map(RegistryUi::id).toList());if(!ids.remove(id(source)))return;int pos=ids.indexOf(id(target));if(pos<0)return;ids.add(pos+(after?1:0),id(source));write(()->api.queue(UUID.fromString(mat),ids),"Приоритет изменён.");}
+    private record Recovery(JsonNode match,UUID attempt){}
+    private void recover(JsonNode bracket){
+        if(!fresh||busy)return;UUID key=id(bracket);Integer number=activeMatches.get(key);if(number==null)return;
+        run(()->api.bracket(key).thenCompose(detail->{
+            var match=CategoryClient.nodes(detail.path("matches")).stream().filter(m->"IN_PROGRESS".equals(t(m,"status"))&&m.path("number").asInt()==number).findFirst().orElseThrow(()->new IllegalArgumentException("Бой уже изменился. Обновите распределение."));
+            return api.attempts(key,id(match)).thenApply(attempts->new Recovery(match,attempts.stream().filter(a->"IN_PROGRESS".equals(t(a,"status"))).map(RegistryUi::id).findFirst().orElse(null)));
+        }),r->{
+            if(!ask("Снять активный бой №"+t(r.match(),"number")+"?","Текущая попытка будет отменена. Несохранённые счёт и таймер будут потеряны. Пулька и результаты остальных боёв сохранятся, бой снова станет доступен.","Снять с боя"))return;
+            selectedId=key;write(()->api.recoverFight(key,id(r.match()),r.attempt()),"Активная попытка снята. Пульку можно переместить или продолжить.");
+        },false);
+    }
     private void write(Supplier<CompletableFuture<JsonNode>> f,String msg){version++;run(()->f.get().thenCompose(v->fetch()),a->{apply(a);message(msg);},true);}
     @Override protected void actions(){if(refresh!=null)refresh.setDisable(busy);}
     @Override public void poll(){

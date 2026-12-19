@@ -13,6 +13,9 @@
 !ifndef OUTPUT
   !define OUTPUT "Chingu-Umpire-System-Setup-0.1.0-x64.exe"
 !endif
+!ifndef CH340_DRIVER_COMMAND
+  !error "Compile setup.nsi through build.py to provide the driver installation command"
+!endif
 !define PRODUCT "Chingu Umpire System"
 !define VERSION "0.1.0"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ChinguUmpireSystem"
@@ -55,6 +58,7 @@ Var ClientRadio
 Var MutexHandle
 Var Existing
 Var GuardCode
+Var DriverCode
 
 !macro AcquireLock
   System::Call 'kernel32::SetLastError(i 0)'
@@ -146,6 +150,31 @@ Function ModeLeave
   ${EndIf}
 FunctionEnd
 
+Function InstallCH340
+  DetailPrint "Установка драйвера USB-SERIAL CH340/CH341..."
+  System::Call 'kernel32::SetEnvironmentVariableW(w "CUS_DRIVER_INF", w "$INSTDIR\drivers\ch340\CH341SER.INF") i.r0'
+  ${If} $0 == 0
+    Goto driver_failed
+  ${EndIf}
+  ClearErrors
+  ExecWait '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand ${CH340_DRIVER_COMMAND}' $DriverCode
+  IfErrors driver_failed
+  ${If} $DriverCode == 0
+    DetailPrint "Драйвер CH340/CH341 добавлен в Windows."
+  ${ElseIf} $DriverCode == 3010
+    DetailPrint "Для завершения установки драйвера перезагрузите Windows."
+    MessageBox MB_ICONINFORMATION|MB_OK "Для завершения установки драйвера CH340/CH341 необходима перезагрузка Windows. Перезагрузите компьютер после завершения установки." /SD IDOK
+  ${Else}
+    Goto driver_failed
+  ${EndIf}
+  Goto driver_done
+  driver_failed:
+    DetailPrint "Не удалось установить драйвер CH340/CH341."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Программа установлена, но не удалось установить драйвер CH340/CH341. Разрешите установку драйвера с правами администратора при повторном запуске установщика." /SD IDOK
+  driver_done:
+    System::Call 'kernel32::SetEnvironmentVariableW(w "CUS_DRIVER_INF", p 0) i.r0'
+FunctionEnd
+
 Section "Chingu Umpire System"
   SetOutPath "$INSTDIR"
   ; Only binary subdirectories in the fixed application location are replaced.
@@ -154,10 +183,12 @@ Section "Chingu Umpire System"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\server"
   RMDir /r "$INSTDIR\postgresql"
+  RMDir /r "$INSTDIR\drivers"
   IfFileExists "$INSTDIR\app\*.*" install_locked
   IfFileExists "$INSTDIR\runtime\*.*" install_locked
   IfFileExists "$INSTDIR\server\*.*" install_locked
   IfFileExists "$INSTDIR\postgresql\*.*" install_locked
+  IfFileExists "$INSTDIR\drivers\*.*" install_locked
   ClearErrors
   SetOverwrite on
   File "${PAYLOAD}${HOST_PATH_SEP}Chingu Umpire System.exe"
@@ -171,6 +202,8 @@ Section "Chingu Umpire System"
     SetOutPath "$INSTDIR\postgresql"
     File /r "${PAYLOAD}${HOST_PATH_SEP}postgresql${HOST_PATH_SEP}*"
   ${EndIf}
+  SetOutPath "$INSTDIR\drivers\ch340"
+  File /r "${PAYLOAD}${HOST_PATH_SEP}drivers${HOST_PATH_SEP}ch340${HOST_PATH_SEP}*"
   IfErrors install_failed
   SetOutPath "$INSTDIR"
   WriteINIStr "$INSTDIR\installation.ini" "installation" "mode" "$Mode"
@@ -186,6 +219,7 @@ Section "Chingu Umpire System"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  Call InstallCH340
   Goto install_done
   install_locked:
     MessageBox MB_ICONSTOP|MB_OK "Файлы программы заняты. Закройте приложение и остановите сервер. Данные БД не затронуты."
@@ -217,6 +251,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\server"
   RMDir /r "$INSTDIR\postgresql"
+  RMDir /r "$INSTDIR\drivers"
   Delete "$INSTDIR\installation.ini"
   Delete "$INSTDIR\Chingu Umpire System.exe"
   Delete "$INSTDIR\Uninstall.exe"

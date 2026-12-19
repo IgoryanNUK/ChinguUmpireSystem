@@ -29,6 +29,8 @@ public class MatchController {
     public Attempt finish(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID bracketId,@PathVariable UUID matchId,@PathVariable UUID attemptId,@RequestBody FinishInput body){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,bracketId,(db,t)->service.finish(db,bracketId,matchId,attemptId,body));}
     @PostMapping("/brackets/{bracketId}/matches/{matchId}/attempts/{attemptId}/cancel")
     public Attempt cancel(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID bracketId,@PathVariable UUID matchId,@PathVariable UUID attemptId){return auth.run(token,tournamentId,true,AccessPolicy.Scope.BRACKET,bracketId,(db,t)->service.cancel(db,bracketId,matchId,attemptId));}
+    @PostMapping("/brackets/{bracketId}/matches/{matchId}/recover")
+    public BracketService.View recover(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID bracketId,@PathVariable UUID matchId,@RequestBody RecoveryInput body){return auth.run(token,tournamentId,true,AccessPolicy.Scope.RECOVERY,bracketId,(db,t)->service.recover(db,t.ageReferenceDate(),bracketId,matchId,body));}
     @GetMapping("/brackets/{bracketId}/matches/{matchId}/reset-preview")
     public ResetPreview resetPreview(@RequestHeader(value="Authorization",required=false) String token,@PathVariable UUID tournamentId,@PathVariable UUID bracketId,@PathVariable UUID matchId){return auth.run(token,tournamentId,false,AccessPolicy.Scope.BRACKET,bracketId,(db,t)->service.resetPreview(db,bracketId,matchId));}
     @PostMapping("/brackets/{bracketId}/matches/{matchId}/reset")

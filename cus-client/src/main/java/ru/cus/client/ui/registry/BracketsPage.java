@@ -28,6 +28,7 @@ public final class BracketsPage extends CategoryPage {
     private final Button refresh,drawAll;
     private final FlowPane top=new FlowPane(6,5);
     private Consumer<JsonNode> fightAction;
+    private Consumer<UUID> nextAction;private UUID nextMatch;
     private boolean orderSelected;private BracketCanvas.Viewport graphViewport=new BracketCanvas.Viewport();
     private List<Entry> all=List.of();private List<JsonNode> mats=List.of(),disciplines=List.of();private JsonNode settings,view,results;
     private boolean selecting;private UUID lastKey,initialBracket;private final boolean arbiter;private final UUID matId;
@@ -38,7 +39,7 @@ public final class BracketsPage extends CategoryPage {
         search.setPromptText("Номер, категория");HBox.setHgrow(search,Priority.ALWAYS);
         catalog.setMinWidth(0);catalog.setPrefWidth(225);detail.setMinSize(0,0);setSpacing(6);setPadding(new javafx.geometry.Insets(12));
         catalog.getSelectionModel().selectedItemProperty().addListener((o,a,b)->{if(!selecting&&b!=null){if(draftDirty&&!discard()){selecting=true;catalog.getSelectionModel().select(a);selecting=false;return;}open(b);}});
-        filter.valueProperty().addListener((o,a,b)->{if(!selecting)render();});search.textProperty().addListener((o,a,b)->{if(!draftDirty)render();});history.selectedProperty().addListener((o,a,b)->reload());
+        filter.valueProperty().addListener((o,a,b)->{if(!selecting)render();});search.textProperty().addListener((o,a,b)->{if(!selecting&&!draftDirty)render();});history.selectedProperty().addListener((o,a,b)->reload());
         for(var f:List.of(disciplineFilter,ageFilter,sexFilter,formatFilter,matFilter))f.valueProperty().addListener((o,a,b)->{if(!selecting&&!draftDirty)render();});
         FlowPane compactFilters=new FlowPane(4,4,disciplineFilter,ageFilter,sexFilter,formatFilter,matFilter,history);
         for(var f:List.of(disciplineFilter,ageFilter,sexFilter,formatFilter,matFilter)){f.setPrefWidth(155);f.setMinWidth(0);f.setMaxWidth(Double.MAX_VALUE);}
@@ -55,7 +56,19 @@ public final class BracketsPage extends CategoryPage {
         // The regular sidebar remains accessible in this view.
     }
     public void onFight(Consumer<JsonNode> action){fightAction=action;}
+    public void onNextFight(Consumer<UUID> action){nextAction=action;}
+    public void setNextMatch(UUID match){
+        if(Objects.equals(nextMatch,match))return;
+        nextMatch=match;
+        if(view!=null&&results!=null&&fresh&&!busy&&!draftDirty&&!disposed)showBracket();
+    }
     public void selectBracket(UUID bracket){lastKey=bracket;render();}
+    public void reloadSelecting(UUID bracket){
+        if(bracket==null){reload();return;}
+        lastKey=bracket;selecting=true;
+        filter.setValue("Все");search.clear();ageFilter.setValue("Все возрасты");sexFilter.setValue("");formatFilter.setValue("");disciplineFilter.setValue("Все дисциплины");matFilter.setValue("Все доянги");selecting=false;
+        reload();
+    }
     private void beginFight(JsonNode match){
         if(fightAction==null||view==null||!canLeave())return;var h=view.path("bracket");if(List.of("SUBMITTED","CANCELLED").contains(t(h,"status"))||"READY".equals(t(h,"status"))&&!h.path("currentRevision").asBoolean())return;UUID bracket=id(h),mid=id(match);
         if(!arbiter&&t(h,"matId").isBlank()){
@@ -102,7 +115,7 @@ public final class BracketsPage extends CategoryPage {
     @Override public boolean canLeave(){return super.canLeave()&&discard();}
     @Override public void reload(){
         if(!discard())return;
-        if(arbiter){run(()->api.queue(matId),n->{mats=List.of(n.path("mat"));all=CategoryClient.nodes(n.path("brackets")).stream().map(b->new Entry(b,null)).toList();fresh=true;render();},false);return;}
+        if(arbiter){run(()->api.queue(matId),n->{mats=List.of(n.path("mat"));nextMatch=uuid(n,"nextMatchId");all=CategoryClient.nodes(n.path("brackets")).stream().map(b->new Entry(b,null)).toList();fresh=true;render();},false);return;}
         run(()->api.brackets(history.isSelected()).thenCombine(api.total(),(b,t)->new Object[]{b,t}).thenCombine(api.mats(),(a,m)->new Object[]{a[0],a[1],m}).thenCombine(api.settings(),(a,s)->new Object[]{a[0],a[1],a[2],s}).thenCombine(api.setup(),(a,s)->new Object[]{a[0],a[1],a[2],a[3],s}),a->{
             List<JsonNode> headers=(List<JsonNode>)a[0];mats=(List<JsonNode>)a[2];settings=(JsonNode)a[3];disciplines=((CategoryClient.Setup)a[4]).disciplines();List<Entry> next=new ArrayList<>();
             for(var c:CategoryClient.nodes(((JsonNode)a[1]).path("categories")))if(c.path("approved").asBoolean()&&headers.stream().noneMatch(b->!t(b,"status").equals("CANCELLED")&&t(b,"categoryId").equals(t(c.path("category"),"id"))))next.add(new Entry(null,c));
@@ -171,8 +184,11 @@ public final class BracketsPage extends CategoryPage {
         if(view==null||!canRepeat(match)||!discard())return;
         UUID bracket=id(view.path("bracket")),mid=id(match);
         if("IN_PROGRESS".equals(t(match,"status"))){
-            if(!ask("Начать бой заново?","Текущая попытка будет отменена. Старая попытка останется в истории.","Начать заново"))return;
-            changeBout(view.path("bracket"),()->api.attempts(bracket,mid).thenCompose(a->a.stream().filter(x->"IN_PROGRESS".equals(t(x,"status"))).findFirst().map(x->api.cancelAttempt(bracket,mid,id(x))).orElseGet(()->CompletableFuture.failedFuture(new IllegalStateException("Бой уже изменился")))));return;
+            run(()->api.attempts(bracket,mid),a->{
+                UUID expected=a.stream().filter(x->"IN_PROGRESS".equals(t(x,"status"))).map(RegistryUi::id).findFirst().orElse(null);
+                if(!ask("Отменить активную попытку?","Несохранённые счёт и таймер будут потеряны. Результаты остальных боёв сохранятся; этот бой станет доступен снова.","Отменить попытку"))return;
+                run(()->api.recoverFight(bracket,mid,expected),v->reload(),true);
+            },false);return;
         }
         run(()->api.resetPreview(bracket,mid),preview->{
             if(preview.path("runningBlocked").asBoolean()){message("Сначала завершите или отмените зависимый активный бой.");return;}
@@ -218,6 +234,7 @@ public final class BracketsPage extends CategoryPage {
         Editor editor=new Editor(mutable?(a,b)->run(()->api.swap(bracket,a,b),v->{view=v;showBracket();},true):null,
             mutable?match->run(()->api.corners(bracket,match),v->{view=v;showBracket();},true):null,
             fightAction==null||"CANCELLED".equals(t(h,"status"))||"SUBMITTED".equals(t(h,"status"))?null:this::beginFight,canRepeatBracket(h)?this::resetFight:null,canRepeatBracket(h)?this::correctResult:null);
+        if(nextAction!=null&&matId!=null&&matId.equals(uuid(h,"matId"))&&(!"READY".equals(t(h,"status"))||h.path("currentRevision").asBoolean())){editor.nextMatch=nextMatch;editor.markNext=nextAction;}
         Tab graph=new Tab(t(h,"format").equals("ROUND")?"Круговая система":"Сетка");graph.setContent(t(h,"format").equals("ROUND")?round(view,results,editor):olympic(view,editor,graphViewport));
         Tab order=new Tab("Порядок боёв");order.setContent(order(bracket,reorder));
         TabPane tabs=new TabPane(graph,order);currentTabs=tabs;tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);tabs.setMinSize(0,0);VBox.setVgrow(tabs,Priority.ALWAYS);
@@ -247,7 +264,7 @@ public final class BracketsPage extends CategoryPage {
     private boolean canRepeatBracket(JsonNode h){return !"CANCELLED".equals(t(h,"status"));}
     private Node order(UUID bracket,boolean editable){
         List<JsonNode> all=CategoryClient.nodes(view.path("matches")).stream().sorted(Comparator.comparingInt(m->m.path("executionOrder").asInt())).toList();var a=athletes(view);
-        ListView<JsonNode> list=list(m->{Label title=label("Бой №"+t(m,"number"),"work-item-title");return new VBox(4,row(title,WorkflowStatus.match(m)),wrap(corner(m,"red",a)+" — "+corner(m,"blue",a),"muted"));});
+        ListView<JsonNode> list=list(m->{Label title=label("Бой №"+t(m,"number"),"work-item-title");HBox heading=row(title,space(),WorkflowStatus.match(m));if(nextAction!=null&&"READY".equals(t(m,"status"))&&(!"READY".equals(t(view.path("bracket"),"status"))||view.path("bracket").path("currentRevision").asBoolean()))heading.getChildren().add(BracketCanvas.nextStar(m,nextMatch,nextAction));return new VBox(4,heading,wrap(corner(m,"red",a)+" — "+corner(m,"blue",a),"muted"));});
         list.getItems().setAll(all.stream().filter(m->!List.of("BYE","CANCELLED").contains(t(m,"status"))).toList());
         java.util.function.BiConsumer<JsonNode,JsonNode> move=(source,target)->{
             if(!editable||source==null||target==null||source.equals(target)||busy)return;var visible=new ArrayList<>(list.getItems());int from=visible.indexOf(source),to=visible.indexOf(target);if(from<0||to<0)return;visible.remove(from);visible.add(to,source);
@@ -273,7 +290,7 @@ public final class BracketsPage extends CategoryPage {
         if(!arbiter||busy||dialogOpen||disposed||polling||draftDirty||System.currentTimeMillis()-lastPoll<5000)return;
         polling=true;lastPoll=System.currentTimeMillis();
         api.queue(matId).whenComplete((q,error)->javafx.application.Platform.runLater(()->{polling=false;if(disposed||busy||dialogOpen||draftDirty)return;if(error!=null){fresh=false;message("Очередь не обновлена. Проверьте подключение.");actions();return;}
-            var next=CategoryClient.nodes(q.path("brackets")).stream().map(b->new Entry(b,null)).toList();if(!next.equals(all)){all=next;fresh=true;render();}else if(!fresh){fresh=true;actions();}
+            var next=CategoryClient.nodes(q.path("brackets")).stream().map(b->new Entry(b,null)).toList();if(!next.equals(all)){nextMatch=uuid(q,"nextMatchId");all=next;fresh=true;render();}else {if(!fresh){fresh=true;actions();}setNextMatch(uuid(q,"nextMatchId"));}
         }));
     }
     @Override protected void actions(){refresh.setDisable(busy);detail.setDisable(!fresh||busy);int pending=pendingVisible().size();drawAll.setText("Жеребьёвка"+(pending>0?" ("+pending+")":""));drawAll.setDisable(!fresh||busy||pending==0);}

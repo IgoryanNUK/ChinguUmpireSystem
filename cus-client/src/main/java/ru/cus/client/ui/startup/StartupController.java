@@ -113,6 +113,7 @@ public final class StartupController {
         serverButton.setVisible(!secretary && installation.supportsLocalServer()); serverButton.setManaged(serverButton.isVisible());
         settingsButton.setVisible(!secretary); settingsButton.setManaged(!secretary);
         page = next;
+        body.setMaxWidth(next==Page.HOME?435:360);
         body.getChildren().clear();
         notice = label("", "startup-error");
         notice.setWrapText(true);
@@ -136,7 +137,7 @@ public final class StartupController {
         VBox brand=startupBrand;
         brand.setAlignment(Pos.CENTER);
         brand.setMaxWidth(Double.MAX_VALUE);
-        VBox.setMargin(brand, new javafx.geometry.Insets(0, 0, 26, 0));
+        VBox.setMargin(brand, new javafx.geometry.Insets(0, 0, 32, 0));
         body.getChildren().addAll(brand,
                 choice("Войти как секретарь", "M5 4 H19 V21 H5 Z M9 4 V2 H15 V4 M8 10 H16 M8 14 H16 M8 18 H13", () -> {
                     show(Page.PASSWORD);

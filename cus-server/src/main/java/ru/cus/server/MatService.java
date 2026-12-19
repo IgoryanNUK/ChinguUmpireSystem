@@ -18,7 +18,7 @@ public class MatService {
     public record MatInput(String name,Boolean enabled) {}
     public record Queue(Mat mat,List<BracketService.Header> brackets,UUID nextMatchId) {}
     public record NextMatch(UUID matchId) {}
-    public record FightItem(BracketService.Header bracket,BracketService.Match match,RegistryService.Athlete red,RegistryService.Athlete blue) {}
+    public record FightItem(BracketService.Header bracket,BracketService.Match match,RegistryService.Athlete red,RegistryService.Athlete blue,UUID runningAttemptId) {}
     public record FightQueue(UUID nextMatchId,List<FightItem> fights) {}
     public record Assignment(UUID matId) {}
     public record QueueInput(List<UUID> bracketIds) {}
@@ -41,15 +41,18 @@ public class MatService {
     public Queue queue(JdbcTemplate db,UUID id){var mat=get(db,id);UUID next=db.query("SELECT m.next_match_id FROM mats m JOIN matches f ON f.id=m.next_match_id JOIN brackets b ON b.id=f.bracket_id WHERE m.id=? AND b.mat_id=m.id AND f.status='READY' AND (b.status<>'READY' OR EXISTS (SELECT 1 FROM categories c WHERE c.id=b.category_id AND c.approved_revision_id=b.category_revision_id AND NOT c.archived))",(r,i)->r.getObject(1,UUID.class),id).stream().findFirst().orElse(null);
         return new Queue(mat,brackets.list(db,new BracketFilter(null,null,null,null,null,null,null,false,id,true)),next);}
     public FightQueue fights(JdbcTemplate db,java.time.LocalDate date,UUID mat){
-        var q=queue(db,mat);var fights=new ArrayList<FightItem>();
+        var q=queue(db,mat);var fights=new LinkedHashMap<UUID,FightItem>();var priorities=new ArrayList<MatFightOrder.Item>();
+        var running=new HashMap<UUID,UUID>();db.query("SELECT a.match_id,a.id FROM match_attempts a JOIN matches m ON m.id=a.match_id JOIN brackets b ON b.id=m.bracket_id WHERE b.mat_id=? AND a.status='IN_PROGRESS'",
+            (r,i)->{running.put(r.getObject(1,UUID.class),r.getObject(2,UUID.class));return i;},mat);
         for(var h:q.brackets()){
             if(h.status()==Status.READY&&!h.currentRevision()||h.status()==Status.COMPLETED)continue;
             var view=brackets.get(db,date,h.id());var people=new HashMap<UUID,RegistryService.Athlete>();view.slots().forEach(s->{if(s.entryId()!=null)people.put(s.entryId(),s.athlete());});
-            view.matches().stream().filter(m->m.status()==BracketEngine.State.READY||m.status()==BracketEngine.State.IN_PROGRESS).sorted(Comparator.comparingInt(BracketService.Match::executionOrder))
-                .forEach(m->fights.add(new FightItem(h,m,people.get(m.redEntryId()),people.get(m.blueEntryId()))));
+            int lastMain=view.matches().stream().filter(m->m.stage()==BracketEngine.Stage.MAIN&&m.roundNumber()!=null).mapToInt(BracketService.Match::roundNumber).max().orElse(1);
+            view.matches().stream().filter(m->m.status()==BracketEngine.State.READY||m.status()==BracketEngine.State.IN_PROGRESS)
+                .forEach(m->{fights.put(m.id(),new FightItem(h,m,people.get(m.redEntryId()),people.get(m.blueEntryId()),running.get(m.id())));
+                    priorities.add(new MatFightOrder.Item(m.id(),MatFightOrder.round(m.stage(),m.roundNumber(),lastMain),h.queuePosition()==null?Integer.MAX_VALUE:h.queuePosition(),m.executionOrder(),m.status()==BracketEngine.State.IN_PROGRESS));});
         }
-        fights.sort(Comparator.comparingInt((FightItem f)->f.match().status()==BracketEngine.State.IN_PROGRESS?0:Objects.equals(f.match().id(),q.nextMatchId())?1:2));
-        return new FightQueue(q.nextMatchId(),List.copyOf(fights));
+        return new FightQueue(q.nextMatchId(),MatFightOrder.order(priorities,q.nextMatchId()).stream().map(fights::get).toList());
     }
     public Queue nextMatch(JdbcTemplate db,UUID mat,NextMatch body){return tx(db,()->{var target=get(db,mat);if(!target.enabled())throw ApiException.conflict("Mat is disabled");UUID match=body==null?null:body.matchId();
         if(match!=null&&db.query("SELECT f.id FROM matches f JOIN brackets b ON b.id=f.bracket_id JOIN categories c ON c.id=b.category_id WHERE f.id=? AND b.mat_id=? AND f.status='READY' AND (b.status<>'READY' OR (c.approved_revision_id=b.category_revision_id AND NOT c.archived))",(r,i)->r.getObject(1,UUID.class),match,mat).isEmpty())throw ApiException.conflict("Next match must be ready on this mat");

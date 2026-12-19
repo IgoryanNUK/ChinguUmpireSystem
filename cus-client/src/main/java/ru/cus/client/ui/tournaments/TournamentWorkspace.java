@@ -10,6 +10,7 @@ import ru.cus.client.ui.registry.TotalPage;
 import ru.cus.client.ui.registry.BracketsPage;
 import ru.cus.client.ui.registry.DistributionPage;
 import ru.cus.client.ui.registry.MatWorkspace;
+import ru.cus.client.ui.registry.LocalFightOrder;
 import ru.cus.client.api.CategoryClient;
 import ru.cus.client.api.RegistryClient;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -26,6 +27,8 @@ import ru.cus.client.api.AdministrationModels.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -57,6 +60,7 @@ public final class TournamentWorkspace extends BorderPane {
     private final Button categoryNav=new Button("Положение"),totalNav=new Button("Категории");
     private Node workspaceSidebar;
     private DistributionPage.ViewState distributionState;
+    private final Map<UUID,LocalFightOrder> fightOrders=new HashMap<>();
     private final Button bracketsNav=new Button("Пульки"),distributionNav=new Button("Распределение");
     private final Button registryNav=new Button("Участники");
     private final Button tournamentNav=new Button("Соревнования");
@@ -172,6 +176,7 @@ public final class TournamentWorkspace extends BorderPane {
     }
     private void render(Snapshot data) {
         Tournament before=table.getSelectionModel().getSelectedItem(); UUID id=preferredSelection!=null?preferredSelection:before==null?data.activeId():before.id(); preferredSelection=null;
+        if(snapshot!=null&&!Objects.equals(snapshot.activeId(),data.activeId()))fightOrders.clear();
         snapshot=data; fresh=true; connection.setText("Сервер доступен"); connection.getStyleClass().remove("muted"); if(!connection.getStyleClass().contains("startup-connected")) connection.getStyleClass().add("startup-connected");
         table.getItems().setAll(data.tournaments()); table.refresh();
         if(id!=null) data.tournaments().stream().filter(t -> t.id().equals(id)).findFirst().ifPresent(t -> table.getSelectionModel().select(t));
@@ -326,7 +331,7 @@ public final class TournamentWorkspace extends BorderPane {
         if(accessPage!=null){accessPage.dispose();accessPage=null;}
         var client=new CategoryClient(api,session,t.id());
         Consumer<Boolean> change=value->{busy=value;mutationInProgress=value&&categoryPage!=null&&categoryPage.hasPendingMutation();busyChanged.accept(value);actions();};
-        categoryPage=new MatWorkspace(client,dark,change,expired,mat,name,"К распределению",()->showWorkflow(distributionNav,null));
+        categoryPage=new MatWorkspace(client,dark,change,expired,mat,name,"К распределению",()->showWorkflow(distributionNav,null),fightOrders.computeIfAbsent(mat,k->new LocalFightOrder()));
         if(fight!=null)((MatWorkspace)categoryPage).openAfterReload(fight);
         setLeft(null);setCenter(categoryPage);distributionNav.getStyleClass().add("nav-selected");categoryPage.reload();
     }
@@ -398,7 +403,7 @@ public final class TournamentWorkspace extends BorderPane {
             if(!disposed)actions();
         }));
     }
-    public void dispose() {disposed=true;if(accessPage!=null)accessPage.dispose();if(registryPage!=null)registryPage.dispose();if(categoryPage!=null)categoryPage.dispose();}
+    public void dispose() {disposed=true;fightOrders.clear();if(accessPage!=null)accessPage.dispose();if(registryPage!=null)registryPage.dispose();if(categoryPage!=null)categoryPage.dispose();}
     public boolean canClose(){return categoryPage==null||categoryPage.canLeave();}
     public boolean hasPendingMutation(){return mutationInProgress;}
     private void actions() {

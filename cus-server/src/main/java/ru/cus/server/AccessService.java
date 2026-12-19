@@ -92,7 +92,7 @@ public class AccessService {
     }));}
     <T> T run(String token,UUID id,boolean write,Scope scope,UUID resource,BiFunction<JdbcTemplate,TournamentService.Tournament,T> op){
         return tournaments.withActive(id,write,(db,t)->{var p=principal(db,id,token).identity();UUID mat=resource;
-            if(scope==Scope.BRACKET&&(p.role()==Role.ARBITER||write)){var ids=db.query("SELECT mat_id FROM brackets WHERE id=?",(r,i)->r.getObject(1,UUID.class),resource);mat=ids.isEmpty()?null:ids.getFirst();}
+            if((scope==Scope.BRACKET||scope==Scope.RECOVERY)&&(p.role()==Role.ARBITER||write)){var ids=db.query("SELECT mat_id FROM brackets WHERE id=?",(r,i)->r.getObject(1,UUID.class),resource);mat=ids.isEmpty()?null:ids.getFirst();}
             authorize(p.role(),scope,p.matId(),mat);
             if(write&&scope==Scope.BRACKET&&p.role()!=Role.ARBITER&&mat!=null){UUID target=mat;return tx(db,()->{Control claimed=claim(db,p,token,target,false);T result=op.apply(db,t);releaseIdleSeniorControl(db,target,claimed.sessionId());return result;});}
             return op.apply(db,t);});

@@ -16,9 +16,14 @@ public final class MatSubmissionSelfTest {
         try{FightSubmission.submission(Outcome.BLUE_WIN,s,"");throw new AssertionError("reason required");}catch(IllegalArgumentException expected){}
         var manual=FightSubmission.submission(Outcome.BLUE_WIN,s,"Chief decision");
         check(manual.get("decisionType").equals("MANUAL_DECISION")&&((List<?>)manual.get("judges")).isEmpty(),"manual decision");
-        var flags=FightSubmission.tulSubmission(List.of("RED","RED","BLUE","RED","RED"));
-        check(flags.get("redScore").equals(4)&&flags.get("blueScore").equals(1)&&((List<?>)flags.get("judges")).size()==5,"five tul flags");
-        try{FightSubmission.tulSubmission(List.of("RED","BLUE"));throw new AssertionError("five flags required");}catch(IllegalArgumentException expected){}
+        for(int red=0;red<=5;red++){
+            var total=FightSubmission.tulSubmission(red,5-red);
+            check(total.get("redScore").equals(red)&&total.get("blueScore").equals(5-red)
+                &&total.get("outcome").equals(red>=3?"RED_WIN":"BLUE_WIN")
+                &&((List<?>)total.get("judges")).isEmpty(),"aggregate score "+red);
+        }
+        try{FightSubmission.tulSubmission(2,2);throw new AssertionError("five votes required");}catch(IllegalArgumentException expected){}
+        try{FightSubmission.tulSubmission(-1,6);throw new AssertionError("invalid totals");}catch(IllegalArgumentException expected){}
         System.out.println("MatSubmissionSelfTest passed");
     }
     private static void check(boolean b,String m){if(!b)throw new AssertionError(m);}

@@ -80,7 +80,7 @@
 .referee-view .button:focused { -fx-border-color: -cus-border; }
 .referee-view .ref-judge-value:focused, .referee-view .ref-count:focused, .referee-view .ref-minus:focused { -fx-border-color: transparent; }
 .referee-view .primary-button:focused { -fx-border-color: transparent; }
-.sb-pen-panel { -fx-background-color: #22222D; -fx-background-radius: 8; -fx-padding: 7 12; }
+.sb-pen-panel { -fx-background-color: transparent; -fx-padding: 0 0; }
 .scoreboard .sb-pen { -fx-font-size: 32px; }
 .scoreboard .sb-pen-label { -fx-font-size: 21px; }
 .sb-judge { -fx-padding: 4 16; -fx-min-height: 44; }
@@ -116,3 +116,55 @@
 .tul-flag-blue:selected { -fx-background-color: -cus-blue-corner; -fx-border-color: -cus-blue-corner; -fx-text-fill: white; }
 .tul-flag-red:selected { -fx-background-color: -cus-red-corner; -fx-border-color: -cus-red-corner; -fx-text-fill: white; }
 .tul-votes { -fx-font-size: 32px; -fx-font-weight: bold; }
+
+/* 7.4 audience typography: quiet surfaces, color as a corner cue, fluid sizes in Java. */
+.scoreboard { -fx-background-color: #14141B; }
+.scoreboard .sb-category { -fx-text-fill: #E8E8F0; }
+.scoreboard .sb-ready-heading { -fx-text-fill: #FFFFFF; }
+.scoreboard .sb-athlete-name { -fx-text-fill: #FFFFFF; }
+.scoreboard .sb-name-red, .scoreboard .sb-score-red { -fx-text-fill: #FF91A2; }
+.scoreboard .sb-name-blue, .scoreboard .sb-score-blue { -fx-text-fill: #90B5FF; }
+.scoreboard .sb-clock-value { -fx-text-fill: #FFFFFF; }
+.scoreboard .sb-team { -fx-text-fill: #CBCBD7; }
+.scoreboard .sb-accent-blue { -fx-border-color: #608BEC transparent transparent transparent; -fx-border-width: 4 0 0 0; -fx-padding: 7 6 2 6; }
+.scoreboard .sb-accent-red { -fx-border-color: #E36E84 transparent transparent transparent; -fx-border-width: 4 0 0 0; -fx-padding: 7 6 2 6; }
+.scoreboard .sb-flat-divider { -fx-border-color: #363644 transparent transparent transparent; -fx-border-width: 1 0 0 0; -fx-padding: 6 0 0 0; }
+.scoreboard .sb-judge-flat { -fx-border-color: #363644 transparent transparent transparent; -fx-border-width: 2 0 0 0; -fx-padding: 5 0 1 0; }
+.scoreboard .sb-judge-flat.sb-lead-red { -fx-border-color: #E96B80 transparent transparent transparent; }
+.scoreboard .sb-judge-flat.sb-lead-blue { -fx-border-color: #759AFF transparent transparent transparent; }
+
+/* Aggregate tul scoring follows the sparring corner layout. */
+.referee-view .tul-total { -fx-font-size: 88px; }
+.referee-view .tul-result-option { -fx-font-size: 20px; -fx-font-weight: bold; -fx-min-height: 48; -fx-min-width: 65; -fx-padding: 8 11; -fx-background-color: -cus-surface; -fx-border-color: -cus-border; -fx-background-radius: 6; -fx-border-radius: 6; }
+.referee-view .tul-result-option.ref-blue:selected { -fx-background-color: -cus-blue-corner; -fx-border-color: -cus-blue-corner; -fx-text-fill: white; }
+.referee-view .tul-result-option.ref-red:selected { -fx-background-color: -cus-red-corner; -fx-border-color: -cus-red-corner; -fx-text-fill: white; }
+.next-indicator { -fx-text-fill: #B68516; -fx-font-size: 17px; }
+.dark .next-indicator { -fx-text-fill: #FFCA68; }
+
+.bracket-mini.next-star { -fx-font-size: 16px; -fx-padding: 0 5; }
+.bracket-mini.next-star.marked { -fx-text-fill: #B68516; }
+.dark .bracket-mini.next-star.marked { -fx-text-fill: #FFCA68; }
+
+/* 7.5: original colored audience surfaces, larger type and one-line marquees. */
+.scoreboard .sb-restored-corner { -fx-background-radius: 9; }
+.scoreboard .sb-prepared-card { -fx-background-radius: 10; }
+.scoreboard .sb-name { -fx-fill: #FFFFFF; }
+.scoreboard .sb-club { -fx-fill: #DDE1EC; }
+.scoreboard .sb-judge { -fx-padding: 4 14; -fx-background-color: #22222D; -fx-border-color: #363644; }
+.scoreboard .sb-judge.sb-lead-red { -fx-border-color: #E96B80; }
+.scoreboard .sb-judge.sb-lead-blue { -fx-border-color: #759AFF; }
+.referee-view .tul-marquee-red { -fx-fill: -cus-red-corner; }
+.referee-view .tul-marquee-blue { -fx-fill: -cus-blue-corner; }
+.referee-view .tul-marquee-club { -fx-fill: -cus-muted; }
+.fight-drop-before { -fx-border-color: -cus-accent transparent transparent transparent; -fx-border-width: 2 0 0 0; }
+.fight-drop-after { -fx-border-color: transparent transparent -cus-accent transparent; -fx-border-width: 0 0 2 0; }
+
+.referee-view .ref-marquee-name { -fx-fill: -cus-text; }
+.dark .referee-view .tul-marquee-red { -fx-fill: #FF8191; }
+.dark .referee-view .tul-marquee-blue { -fx-fill: #86AAFF; }
+
+/* 7.6: quiet left-aligned header and spacious, readable color cards. */
+.scoreboard .sb-display-header { -fx-text-fill: #C7C7D3; }
+.scoreboard .sb-display-location { -fx-text-fill: #A4A4B7; }
+.scoreboard .sb-display-header-row { -fx-padding: 2 4 5 4; }
+.scoreboard .sb-next-section { -fx-border-color: #363644 transparent transparent transparent; -fx-border-width: 1 0 0 0; -fx-padding: 14 0 0 0; }

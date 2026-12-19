@@ -25,9 +25,22 @@ public final class BrandAssets extends VBox {
         VBox wording=new VBox(1,name,descriptor);
         Image icon=load("icon.png");ImageView mark=new ImageView(icon);mark.setPreserveRatio(true);mark.setFitWidth(compact?42:66);mark.setFitHeight(compact?42:66);
         fallback=new HBox(compact?9:13);fallback.setAlignment(compact?Pos.CENTER_LEFT:Pos.CENTER);if(icon!=null)fallback.getChildren().add(mark);fallback.getChildren().add(wording);
-        view.setFitWidth(compact?182:300);view.setFitHeight(compact?72:120);
+        setMinWidth(0);
+        double width=compact?182:420;
+        view.fitWidthProperty().bind(javafx.beans.binding.Bindings.createDoubleBinding(()->getWidth()>1?Math.min(width,getWidth()):width,widthProperty()));
+        view.setFitHeight(compact?72:133);
         view.setPreserveRatio(true);view.setSmooth(true);view.setAccessibleText("Chingu Umpire System");
         setDark(darkTheme);
+        sceneProperty().addListener((o,oldScene,newScene)->{
+            if(oldScene!=null)oldScene.getRoot().getStyleClass().removeListener(themeListener);
+            if(newScene!=null){newScene.getRoot().getStyleClass().addListener(themeListener);setDark(newScene.getRoot().getStyleClass().contains("dark"));}
+        });
+    }
+    private final javafx.collections.ListChangeListener<String> themeListener=c->{if(getScene()!=null)setDark(getScene().getRoot().getStyleClass().contains("dark"));};
+    /** Horizontal, original wordmark, suitable for a large audience display. */
+    public static ImageView wordmark(boolean darkTheme){
+        ImageView logo=new ImageView(load(darkTheme?"logo-dark.png":"logo-light.png"));
+        logo.setPreserveRatio(true);logo.setSmooth(true);logo.setAccessibleText("Chingu Umpire System");return logo;
     }
     public void setDark(boolean darkTheme){
         Image image=darkTheme?dark:light;if(image==null)image=common;
